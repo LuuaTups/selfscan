@@ -13,19 +13,22 @@ import { annualRenewalNotices } from '@/lib/renewals';
 /** Opt-outs take days to a few weeks, so a removed item only counts as "back" after this long. */
 const REMOVAL_GRACE_DAYS = 30;
 
+/** Not paused from the cancel flow. */
+const RUNNING = '(x.paused_until is null or x.paused_until <= now())';
+
 // Monitoring: re-runs the search for subscribers and adds genuinely new results to their report.
 //   Plus (alerts): every day, with an email alert when something new appears.
 //   Basic (monthly or yearly): the monthly refresh the plan promises ("refreshed monthly"), email only if something new appears.
-// Run daily.
+// Nothing for a paused plan until the pause is over. Run daily.
 export async function GET(req: Request) {
   if (!cronAuthorized(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const renewalNotices = await annualRenewalNotices().catch(() => 0);
   const rows = await q<{ scan_id: string; name: string; city: string | null; extra: string | null; email: string | null; chosen: string | null; payer: string | null; plus: boolean; user_id: string }>(
     `select distinct s.id as scan_id, s.name, s.city, s.extra, u.email, s.chosen_candidate_id as chosen, u.name as payer, u.id as user_id,
-            exists (select 1 from subscriptions x where x.user_id = u.id and x.sku in ('plus','plus_year') and x.status in ('active','trialing')) as plus
+            exists (select 1 from subscriptions x where x.user_id = u.id and x.sku in ('plus','plus_year') and x.status in ('active','trialing') and ${RUNNING}) as plus
        from scans s join users u on u.id = s.user_id
-      where exists (select 1 from subscriptions x where x.user_id = u.id and x.sku in ('plus','plus_year') and x.status in ('active','trialing'))
-         or (exists (select 1 from subscriptions x where x.user_id = u.id and x.sku in ('basic','basic_year') and x.status in ('active','trialing'))
+      where exists (select 1 from subscriptions x where x.user_id = u.id and x.sku in ('plus','plus_year') and x.status in ('active','trialing') and ${RUNNING})
+         or (exists (select 1 from subscriptions x where x.user_id = u.id and x.sku in ('basic','basic_year') and x.status in ('active','trialing') and ${RUNNING})
              and coalesce(s.refreshed_at, s.created_at) < now() - interval '30 days')
       limit 500`,
   );

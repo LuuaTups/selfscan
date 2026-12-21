@@ -1,15 +1,19 @@
 import { NextResponse } from 'next/server';
 import { q, q1 } from '@/lib/db';
 import { loadScanApi, getEntitlement } from '@/lib/scans';
-import { agreedTerms, createCheckout, settlePurchase } from '@/lib/checkout';
+import { OfferUnavailable, agreedTerms, createCheckout, settlePurchase } from '@/lib/checkout';
 import { paymentsAllowed } from '@/lib/search';
 import { ensureUser } from '@/lib/session';
 import { track } from '@/lib/track';
-import { stripe } from '@/lib/stripe';
+import { first50Available, stripe } from '@/lib/stripe';
+import { FIRST50 } from '@/lib/config';
 import { isEmail, normalizeEmail } from '@/lib/target';
 import { allowAll, clientIp, HOUR } from '@/lib/ratelimit';
 
 const tooMany = () => NextResponse.json({ error: 'Too many payment attempts. Please wait a few minutes and try again.' }, { status: 429 });
+
+/** The buyer saw the offer price, so the flat one is never charged instead: they see it first and tap again. */
+const offerGone = () => NextResponse.json({ error: 'The first-year offer isn’t available right now, so nothing was charged. You can still unlock at the regular price.', offerUnavailable: true }, { status: 409 });
 
 export async function POST(req: Request) {
   // Card-testing guard: cheap subscriptions attract bots that try stolen cards one after another.
@@ -24,6 +28,9 @@ export async function POST(req: Request) {
   // Auto-renewal consent (California ARL, card-network rules, TikTok's subscription policy): paying accepts the
   // terms printed next to the pay buttons. The exact text is checked below, before anything is created in Stripe.
   if (body.consent !== true) return NextResponse.json({ error: 'Please accept the subscription terms to continue.' }, { status: 400 });
+
+  // The withdrawal box is required for every buyer, on every payment method. Only an explicit tick counts.
+  if (body.withdrawalWaived !== true) return NextResponse.json({ error: 'Tick the instant access box to continue. If you don’t see it, refresh the page.' }, { status: 400 });
 
   const user = await ensureUser(visitorId);
   const ent = await getEntitlement(scan, user);
@@ -51,18 +58,22 @@ export async function POST(req: Request) {
     }
   }
 
-  // One plan at one price. A plan or offer in the request (an old tab, an old link) is ignored: it can't change what is charged.
+  // One plan at one price. The only offer is FIRST50, for a scan it was really shown on (api/scans/[id]/flag). Any other plan or
+  // coupon in the request (an old tab, an old link) is ignored: it can't change what is charged.
+  const intro = body.coupon === FIRST50.coupon;
+  if (intro && (!scan.downsell_shown_at || !(await first50Available()))) return offerGone();
   // Store (and charge on) only the terms that were actually on screen.
-  const consent = agreedTerms(body.consentText);
+  const consent = agreedTerms(body.consentText, intro);
   if (!consent) return NextResponse.json({ error: 'The subscription terms were updated. Refresh the page and try again.' }, { status: 409 });
   // What they typed at checkout, otherwise the address they scanned.
   const typed = normalizeEmail(body.email);
   const email = isEmail(typed) ? typed : (scan.contact_email ?? (isEmail(scan.name) ? scan.name : null));
   try {
-    const r = await createCheckout({ scan, user, consent, consentIp: ip, email });
-    await track('checkout_start', { visitorId, userId: user.id, scanId: scan.id }, { plan: 'basic_year', amount: r.amount });
+    const r = await createCheckout({ scan, user, consent, withdrawalWaived: true, intro, consentIp: ip, email });
+    await track('checkout_start', { visitorId, userId: user.id, scanId: scan.id }, { plan: 'basic_year', amount: r.amount, ...(intro ? { offer: FIRST50.coupon } : {}) });
     return NextResponse.json(r);
   } catch (e: any) {
+    if (e instanceof OfferUnavailable) return offerGone();
     console.error('[checkout]', e);
     return NextResponse.json({ error: e?.message ?? 'Payment could not start' }, { status: 500 });
   }

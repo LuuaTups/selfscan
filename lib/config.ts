@@ -30,6 +30,9 @@ export const THRESHOLDS = {
 
 export const DATA_RETENTION_DAYS = 30;
 
+/** How long the cancel flow's pause lasts (lib/retention.ts). */
+export const PAUSE_MONTHS = 3;
+
 /** Money-back guarantee: self-serve full refund on the account page within this many days of the first payment. */
 export const REFUND_DAYS = 7;
 
@@ -100,12 +103,14 @@ export const PAYWALL_HEADLINES = {
   A: 'Unlock all {n} findings about you',
   B: 'See everything a stranger can find',
   C: "You've seen the score. Now see the receipts.",
+  /** {records}: the compiled record count of this scan (lib/view.ts → buildTeaser), the same number as above the lock. */
+  D: 'Your report is ready. {records} records on you.',
 } as const;
 
 // ---- Pricing (smallest currency unit) ----
-// One plan is sold: the full report at a flat yearly price. No intro price, no discount, no increase later.
-// basic_year = that plan · basic, plus, plus_year, removal = no longer sold, kept for the people who still have them
-// deep_read = one-time add-on, bought from inside the report
+// One plan is sold: the full report at a flat yearly price. The only discount is FIRST50 on the first year; it never goes up later.
+// basic_year = that plan · basic, plus, plus_year = no longer sold, kept for the people who still have them
+// deep_read, removal = one-time add-ons, bought after the report opens. removal was a subscription before: PRICES.removal is that old price.
 export type Sku = 'basic_year' | 'basic' | 'plus' | 'plus_year' | 'deep_read' | 'removal';
 export type Plan = 'basic_year' | 'basic' | 'plus' | 'plus_year';
 
@@ -120,7 +125,23 @@ export const YEARLY = {
   priceId: 'price_1UoxUpB5Ab6YCpleo7AjHi2v',
 } as const;
 
-/** List prices. Only basic_year and deep_read can be bought; the rest feed the admin revenue estimate. */
+/**
+ * The first-year downsell (Paywall.tsx): this price for year one through a "once" Stripe coupon, then the flat YEARLY price.
+ * Every place that shows it reads `amount`; the coupon has to take exactly YEARLY.amount - amount off.
+ */
+export const FIRST50 = { coupon: 'FIRST50', amount: 59 } as const;
+
+/**
+ * Stripe's smallest card charge in USD. Below it Stripe collects nothing: it marks the invoice paid and adds the amount to the next one.
+ * An offer under this line is therefore never shown (lib/stripe.ts → first50Available). An account that pays out in another currency
+ * needs that currency's minimum after conversion too (EUR: €0.50).
+ */
+export const MIN_CHARGE: number = 50;
+
+/** The one-time data-broker removal offered after the purchase. */
+export const REMOVAL_ONCE = 1999;
+
+/** List prices. Only basic_year and deep_read can be bought at these; the rest feed the admin revenue estimate. */
 export const PRICES: Record<Sku, number> = { basic_year: YEARLY.amount, deep_read: 199, basic: 499, plus: 699, plus_year: 2999, removal: 499 };
 
 export const SKU_META: Record<Sku, { name: string }> = {
@@ -137,6 +158,9 @@ export function money(amount: number, currency = CURRENCY) {
   const v = amount / 100;
   return `${sym}${Number.isInteger(v) ? v.toString() : v.toFixed(2)}`;
 }
+
+/** "$0.0027": the yearly price over 365 days, for the line under it. */
+export const DAILY_PRICE = `${CURRENCY_SYMBOL[YEARLY.currency]}${(YEARLY.amount / 100 / 365).toFixed(4)}`;
 
 /** "$0.99/year" */
 export const YEARLY_PRICE = `${money(YEARLY.amount, YEARLY.currency)}/year`;

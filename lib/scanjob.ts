@@ -1,4 +1,5 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 import { q, q1 } from './db';
 import { getSearchProvider } from './search';
 import { autoChooseCandidate, chooseCandidate, dropCoveredDirectories, getFindings, parseImages, type ScanRow } from './scans';
@@ -33,6 +34,20 @@ export function startScan(scan: ScanRow) {
   jobs.set(scan.id, job);
 }
 
+const PACE_MIN_MS = 700;
+const PACE_MAX_MS = 1100;
+
+/**
+ * The pause after a source reports back. Groups of sources finish all at once; this spreads them out so each real result
+ * can be followed (35 to 46 sources: about 30 to 45 seconds). It changes neither which queries run nor their order: they
+ * are already under way. Same scan and source, same pause. MOCK_SPEED divides it, as in lib/search/mock.ts.
+ */
+function paceMs(scanId: string, sourceId: string, index: number): number {
+  const n = createHash('sha256').update(`${scanId}:${sourceId}:${index}`).digest().readUInt32BE(0);
+  const speed = Math.max(0.1, Number(process.env.MOCK_SPEED) || 1);
+  return (PACE_MIN_MS + (n % (PACE_MAX_MS - PACE_MIN_MS + 1))) / speed;
+}
+
 async function run(scan: ScanRow) {
   const provider = getSearchProvider();
   // Fresh start (also cleans up a run that died mid-way, e.g. server restart).
@@ -43,6 +58,7 @@ async function run(scan: ScanRow) {
 
   const started = Date.now();
   let seq = 0;
+  let reported = 0;
   /** Without the directories nothing was matched on. */
   const found = new Set<string>();
   for await (const ev of provider.searchPerson({ name: scan.name, city: scan.city ?? undefined, extra: scan.extra ?? undefined })) {
@@ -69,6 +85,7 @@ async function run(scan: ScanRow) {
           `update scans set progress_done = (select count(*) from scan_sources where scan_id = $1 and status = 'done') where id = $1`,
           [scan.id],
         );
+        await new Promise((r) => setTimeout(r, paceMs(scan.id, ev.source.id, reported++)));
         break;
       case 'candidate':
         await q(

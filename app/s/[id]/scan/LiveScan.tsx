@@ -22,6 +22,7 @@ const LOOKING: Record<Focus, string> = {
   accounts: 'Tracing accounts under your email',
   leaks: 'Checking your email against data leaks',
   chats: 'Searching old threads and comments',
+  brokers: 'Checking who lists you',
 };
 
 /** What the scan is doing at a source, said plainly. */
@@ -39,6 +40,13 @@ const PHOTO_SOURCES = new Set(['flickr', 'gravatar', 'gimages', 'imgur', 'devian
 const PUBLIC_SOURCES = new Set(['web', 'google', 'news', 'medium', 'archive', 'pastebin']);
 /** Which step a source belongs to; what is left after photos, public pages and brokers is social and old accounts. */
 const stageOf = (id: string) => (PHOTO_SOURCES.has(id) ? 0 : PUBLIC_SOURCES.has(id) ? 2 : isBrokerSource(id) ? 3 : 1);
+
+/** The progress bar waits here for the results-link email. Display only: the scan itself never waits. */
+const HOLD_AT = 96;
+/** No email given (skipped, or never asked): the bar moves on by itself after this long. */
+const HOLD_MS = 12_000;
+/** Time for the released bar to be seen reaching 100% before the results open. */
+const RELEASE_MS = 600;
 
 const EMPTY: Snap = { status: 'scanning', progress: { done: 0, total: 0 }, sources: [], hits: [], people: [], photos: 0, summary: null, next: null };
 
@@ -135,6 +143,8 @@ export function LiveScan({
   const router = useRouter();
   const snap = useLiveScan(scanId);
   const [typing, setTyping] = useState(false);
+  /** The bar may go past HOLD_AT: we have an email (always so for an email scan), or the wait is over. */
+  const [released, setReleased] = useState(!!email);
   const [shownIds, setShownIds] = useState<string[]>([]);
   const leadSent = useRef(false);
   const startedAt = useRef<number | null>(null);
@@ -174,7 +184,10 @@ export function LiveScan({
   /** Final: the results page's own number. While it runs: raw matches, before other people's are dropped. */
   const final = allShown ? snap.summary : null;
   const hitCount = final ? final.found : revealed.reduce((a, s) => a + s.hits, 0);
-  const pct = allShown ? 100 : total ? Math.min(99, Math.round((shown / total) * 100)) : 0;
+  const scanPct = allShown ? 100 : total ? Math.min(99, Math.round((shown / total) * 100)) : 0;
+  const holding = !released && snap.status !== 'failed' && scanPct > HOLD_AT;
+  const pct = holding ? HOLD_AT : scanPct;
+  const complete = allShown && !holding;
   const checking = snap.sources.filter((s) => !revealed.includes(s)).slice(0, 2);
   // The ticker names only sources the scan has actually started on, never ones still queued.
   const active = checking.some((s) => s.status !== 'queued') ? checking.filter((s) => s.status !== 'queued') : checking.slice(0, 1);
@@ -185,10 +198,21 @@ export function LiveScan({
   const earlyHit = snap.hits.find((h) => h.category === 'social' && revealedDomains.has(h.sourceDomain)) ?? null;
 
   useEffect(() => {
-    if (!allShown || !snap.next || typing) return;
-    window.scrollTo(0, 0); // start the next page at its top, not under the sticky header
-    router.replace(`/s/${scanId}/${snap.next}`);
-  }, [allShown, snap.next, typing, router, scanId]);
+    if (!holding) return;
+    const t = setTimeout(() => setReleased(true), HOLD_MS);
+    return () => clearTimeout(t);
+  }, [holding]);
+
+  useEffect(() => {
+    if (!complete || !snap.next || typing) return;
+    const open = () => {
+      window.scrollTo(0, 0); // start the next page at its top, not under the sticky header
+      router.replace(`/s/${scanId}/${snap.next}`);
+    };
+    if (email) return open(); // never held
+    const t = setTimeout(open, RELEASE_MS);
+    return () => clearTimeout(t);
+  }, [complete, snap.next, typing, router, scanId, email]);
 
   // Same reveal order as the list: a node lights up when its row appears.
   const checkingIds = new Set(checking.map((c) => c.id));
@@ -203,7 +227,7 @@ export function LiveScan({
   const stageDone = STAGES.map(({ fallback }, i) => {
     if (allShown) return true;
     const own = snap.sources.filter((s) => stageOf(s.id) === i);
-    return own.length ? own.every((s) => revealedIds.has(s.id)) : pct >= fallback; // pct stays under 100 until every source is shown
+    return own.length ? own.every((s) => revealedIds.has(s.id)) : scanPct >= fallback; // scanPct stays under 100 until every source is shown
   });
   // The highlighted step is the one the ticker's first source belongs to.
   const stageNow = active.length ? stageOf(active[0].id) : stageDone.indexOf(false);
@@ -243,7 +267,7 @@ export function LiveScan({
           <span className="text-[14px] text-ink">{pct}%</span>
         </div>
         <div className="mt-2 h-1 overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-label="Scan progress" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-          <div className="h-full rounded-full bg-silver transition-[width] duration-300" style={{ width: `${pct}%` }} />
+          <div className="h-full rounded-full bg-silver transition-[width] duration-500 ease-out" style={{ width: `${pct}%` }} />
         </div>
         <div className="mt-3 rounded-xl border border-line-strong bg-surface p-3.5" aria-live="off">
           <p className="flex items-end gap-2.5">
@@ -289,17 +313,21 @@ export function LiveScan({
               })}
             </ol>
             <p className="num mt-2.5 truncate border-t border-line pt-2.5 text-[12px] leading-tight text-mute">
-              {allShown
-                ? `File compiled from ${total} sources`
-                : active.length
-                  ? `${verb(active[0].id)}: ${active.map((s) => s.name).join(', ')}…`
-                  : started
-                    ? 'Every source is in. Matching results to you…'
-                    : 'Opening the source list…'}
+              {allShown && holding
+                ? hitCount
+                  ? 'All in. Add your email, or wait a moment…'
+                  : 'All in. Your results open in a moment…'
+                : allShown
+                  ? `File compiled from ${total} sources`
+                  : active.length
+                    ? `${verb(active[0].id)}: ${active.map((s) => s.name).join(', ')}…`
+                    : started
+                      ? 'Every source is in. Matching results to you…'
+                      : 'Opening the source list…'}
             </p>
           </div>
         )}
-        {allShown && snap.next && (
+        {complete && snap.next && (
           <button onClick={() => router.replace(`/s/${scanId}/${snap.next}`)} className="btn-primary animate-rise mt-4">
             {hitCount ? `See all ${hitCount} exposed traces` : 'See your results'}
           </button>
@@ -321,6 +349,7 @@ export function LiveScan({
             onTyping={setTyping}
             onSent={() => {
               setTyping(false);
+              setReleased(true);
               if (!leadSent.current) {
                 leadSent.current = true;
                 adEvent('Lead', { scanId });

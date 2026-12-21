@@ -11,6 +11,8 @@ export const WEIGHT: Record<Category, number> = { social: 4, mention: 5, photo: 
 export const isPossible = (f: Pick<Finding, 'confidence'>) => f.confidence === 'possible';
 /** Without the "possible" matches and the directories nothing was matched on: what we say, refund or email about the person rests on these. */
 export const confirmed = <T extends Pick<Finding, 'confidence' | 'signal'>>(findings: T[]): T[] => findings.filter((f) => !isPossible(f) && !isCoverage(f));
+/** The data-broker listings a removal request is filed for: the same ones lib/checkout.ts → grant queues. */
+export const removable = <T extends Pick<Finding, 'category' | 'confidence' | 'signal'>>(findings: T[]): T[] => confirmed(findings).filter((f) => f.category === 'broker');
 /** What a finding adds to the score. A possible match may be someone else, so it counts half. */
 export const weightOf = (f: Pick<Finding, 'category' | 'confidence' | 'signal'>) =>
   isCoverage(f) ? 1 : f.signal === 'password_breach' ? 18 : f.signal === 'breach' ? 14 : WEIGHT[f.category] * (isPossible(f) ? 0.5 : 1);

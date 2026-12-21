@@ -1,6 +1,6 @@
 import 'server-only';
 import { firstName } from './target';
-import { BRAND, DATA_RETENTION_DAYS, SUPPORT_EMAIL } from './config';
+import { BRAND, DATA_RETENTION_DAYS, SUPPORT_EMAIL, YEARLY_PRICE } from './config';
 export { magicLink, unsubscribeLink } from './magic';
 
 // Sending, in order of preference:
@@ -124,6 +124,19 @@ export function recoveryEmail(
   return {
     subject: `Your report will be deleted on ${del}`,
     html: layout_(`<h2>Deleted on ${del}</h2><p>We delete every search after ${DATA_RETENTION_DAYS} days. Your ${d.total} findings from ${src} are still there until then.</p>`, d.link),
+  };
+}
+
+/** Once, 20 minutes after they opened the checkout and left without paying (opt-in only, like the reminders). */
+export function abandonedEmail(d: { link: string; unsubscribe: string }) {
+  return {
+    subject: 'You were one tap away.',
+    html: layout(
+      `<h2>You were one tap away.</h2><p>You opened the checkout but didn't finish, so nothing was charged. Your report is still saved. The full version is ${YEARLY_PRICE}, renews yearly until you cancel.</p>`,
+      d.link,
+      'Back to my report',
+      d.unsubscribe,
+    ),
   };
 }
 

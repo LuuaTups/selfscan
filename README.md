@@ -38,7 +38,7 @@ To test on your phone, use the same Wi-Fi and open `http://<your-computer-ip>:30
 3. If the address leads to several people, the strongest profile is chosen for you. **Switch profile** at the top of the results changes it.
 4. On the teaser, tap **See all N findings** — the paywall opens on top.
 5. Pay with test card `4242 4242 4242 4242`, any future date and CVC, and any cardholder name (only older name scans compare it with the searched name).
-6. You get the unlock moment, then the one-time deep read offer (with an AI key), the share card and the account page (one-tap cancel).
+6. You get the unlock moment, then the one-time deep read offer (with an AI key) and the removal offer (with a data-broker listing), the share card and the account page (one-tap cancel).
 
 On a fresh Stripe **test** account, run `npm run stripe:setup` once: it creates the $0.99/year test price. The app itself never creates prices.
 
@@ -63,6 +63,7 @@ On a fresh Stripe **test** account, run `npm run stripe:setup` once: it creates 
 - A: See everything we found about you
 - B: Unlock your full internet footprint
 - C: You've seen the score. Now see the receipts.
+- D: Your report is ready. {records} records on you. (the scan's own compiled record count)
 
 All copy is in `lib/config.ts`.
 
@@ -83,11 +84,12 @@ app/
   account/                          Subscriptions, one-tap cancel, delete my data
   api/scans/…                       create (+start scan), choose, stream, contact (email capture), flag (paywall)
   api/checkout/{intent,confirm}     Subscription + settle (refunds)
-  api/upsell                        one-time deep read, on the saved card
+  api/upsell                        one-time deep read and removal, on the saved card
   api/cron/{recovery,monitor,cleanup}
 lib/
   config.ts       brand, hooks, the yearly price, thresholds
   checkout.ts     Stripe flows, auto-refunds, upsells
+  retention.ts    pause and discount offers of the cancel flow
   scans.ts        access, entitlements, percentile, precomputed candidate scores
   view.ts         teaser split: 1 visible / 1 half-visible / up to 5 locked (locked text never sent)
   magic.ts        signed email links
@@ -99,17 +101,28 @@ lib/
 |---|---|---|
 | Full report | $0.99/year | One yearly subscription, renews at the same price. Refreshed monthly, email when something new appears |
 | AI deep read (optional, inside the report) | $1.99 once | Only offered when an AI key is set. Never changes the subscription |
+| Data-broker removal (optional, offered after unlock) | $19.99 once | Only offered when the report has a confirmed data-broker listing. Queued in `removal_requests`, filed by hand |
 
-No intro price, coupon, exit offer, friend price or subscription schedule. A plan or offer sent by an old tab is ignored.
+**First-year offer (`FIRST50` in `lib/config.ts`).** Shown at the checkout 40 seconds after the first look at it (once per scan), and as the last chance on the third look. The buyer taps to apply it; it renews at the flat price.
+The server only shows it when it can be charged: the Stripe coupon `FIRST50` exists (once, takes the exact difference off; `npm run stripe:setup` checks it) **and the price is at least Stripe's minimum charge, $0.50** (€0.50 after conversion if the account pays out in EUR).
+At $0.59 it clears the USD line. Below it Stripe would collect nothing and add the amount to the next renewal. The coupon must take exactly $0.40 off (`YEARLY.amount - FIRST50.amount`); **with any other amount the offer stays hidden**.
+
+No other coupon, friend price or subscription schedule. A plan or offer sent by an old tab is ignored.
+
+**Abandoned checkout:** 20 minutes after the checkout was opened with nothing bought, one email per scan, only to people who ticked the reminders box. Sent by the recovery cron, so at its 15-minute interval it arrives after 20 to 35 minutes.
 
 The subscription uses one existing Stripe price, `YEARLY` in `lib/config.ts`: looked up by `selfscan_basic_year_099_usd_v3`, then by its price id. The app never creates it.
 Checkout refuses to start if that price is not exactly $0.99 USD a year, or if Stripe's invoice total differs from the price on screen.
 
 **Changing the price:** create a new price in Stripe with a new lookup key, then update `YEARLY` in `lib/config.ts` and `scripts/stripe-setup.mjs`.
 
-Existing subscribers keep the plan and price they signed up at (`basic`, `plus`, `plus_year`, `removal`: no longer sold, still recognised). New ones are stored as `basic_year`.
+Existing subscribers keep the plan and price they signed up at (`basic`, `plus`, `plus_year` and the old monthly `removal`: no longer sold, still recognised). New ones are stored as `basic_year`.
 
 Price, renewal date and how to cancel are shown right under the pay button.
+
+**Cancel flow (`app/account/`, `lib/retention.ts`):** why → one offer → confirm, with a one-tap cancel on every step (the checkout terms promise 2 clicks).
+Pause: once per subscription, 3 months, `subscriptions.paused_until`; Stripe's billing date moves with `trial_end`, so Stripe shows a paused plan as "trialing". The report stays open, re-scans stop.
+50% off for 3 months: monthly plans only, coupon `STAY50`, created on first use. On the yearly plan it could not take effect, so "Other" offers the pause there.
 
 **Payer name:** not checked. Any card or wallet unlocks the report it was bought for.
 
@@ -130,7 +143,7 @@ Price, renewal date and how to cancel are shown right under the pay button.
 | 9 | Email sender: Resend with a verified domain, or on Zone simply `SMTP_URL=smtp://localhost:25` (1 email / 5 s, queued; turn on DKIM in My Zone) | `RESEND_API_KEY` or `SMTP_URL`, `EMAIL_FROM` |
 | 10 | Claude API key, for a real first impression and the paid deep read (the $1.99 "AI deep read" is only offered when this is set) | `ANTHROPIC_API_KEY` |
 | 11 | Crons (already in `vercel.json`): recovery every 15 min, monitor daily, cleanup daily | |
-| 12 | **Removal service.** No longer sold. Requests already bought are queued in `removal_requests`; someone has to fulfil them | – |
+| 12 | **Removal service.** Sold as a one-time offer after unlock. Every purchase queues rows in `removal_requests`; someone has to file them and set `status` | – |
 | 13 | Brand name, support email, currency | `NEXT_PUBLIC_BRAND_NAME`, `SUPPORT_EMAIL`, `CURRENCY` |
 | 14 | Operator details in footer / terms (registry code, address; footer shows only the short location) | `NEXT_PUBLIC_COMPANY_NAME`, `NEXT_PUBLIC_COMPANY_REG_CODE`, `NEXT_PUBLIC_COMPANY_ADDRESS`, `NEXT_PUBLIC_COMPANY_LOCATION` |
 | 15 | Cookie banner: `all` (everyone) or `eu` (Europe only; elsewhere on with opt-out + GPC) | `NEXT_PUBLIC_CONSENT_MODE` |

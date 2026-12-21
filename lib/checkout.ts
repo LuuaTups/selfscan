@@ -1,10 +1,11 @@
 import 'server-only';
 import type Stripe from 'stripe';
 import { q, q1 } from './db';
+import { adminAlert } from './alert';
 import { id } from './ids';
-import { ensureCustomer, statementDescriptor, stripe, yearlyPriceId } from './stripe';
-import { CURRENCY, PRICES, THRESHOLDS, YEARLY, type Sku } from './config';
-import { renewalDate, renewalTerms } from './consent';
+import { ensureCustomer, first50Failed, statementDescriptor, stripe, yearlyPriceId } from './stripe';
+import { CURRENCY, FIRST50, PRICES, REMOVAL_ONCE, SKU_META, THRESHOLDS, YEARLY, type Sku } from './config';
+import { WITHDRAWAL_WAIVER, renewalDate, renewalTerms } from './consent';
 import { getFindings, type ScanRow } from './scans';
 import { deepScan } from './scanjob';
 import { confirmed } from './scoring';
@@ -34,24 +35,27 @@ function clientSecretOf(sub: Stripe.Subscription): string | null {
 }
 
 /** The renewal terms exactly as charged — stored with the purchase as the buyer's consent record. */
-export const consentText = (today = new Date()) => renewalTerms({ renewsOn: renewalDate(today), descriptor: statementDescriptor() });
+export const consentText = (today = new Date(), intro = false) => renewalTerms({ renewsOn: renewalDate(today), descriptor: statementDescriptor(), intro });
 
 /**
  * The terms the buyer saw, if they are the ones we are about to charge — otherwise null (never charge on those).
  * The renewal date is written in the buyer's time zone, so "today" may be a day off from the server's.
  */
-export function agreedTerms(shown: unknown): string | null {
+export function agreedTerms(shown: unknown, intro = false): string | null {
   const now = Date.now();
-  return [0, -1, 1].map((days) => consentText(new Date(now + days * 86_400_000))).find((t) => t === shown) ?? null;
+  return [0, -1, 1].map((days) => consentText(new Date(now + days * 86_400_000), intro)).find((t) => t === shown) ?? null;
 }
 
 const NOT_CONFIRMED = 'The price could not be confirmed, so nothing was charged. Please try again later.';
 
-/** Paywall checkout: one yearly subscription with one line, at the one price. No coupons, no schedule, no add-ons. */
-export async function createCheckout(opts: { scan: ScanRow; user: User; consent: string; consentIp?: string; email?: string | null }) {
-  const { scan, user, consent } = opts;
+/** The first-year offer can't be charged as shown. Nothing was taken; the buyer goes back to the flat price and decides again. */
+export class OfferUnavailable extends Error {}
+
+/** Paywall checkout: one yearly subscription with one line, at the one price, or with FIRST50 off its first year. No schedule, no add-ons. */
+export async function createCheckout(opts: { scan: ScanRow; user: User; consent: string; /** they ticked the withdrawal box; the route refuses a checkout without it */ withdrawalWaived: true; /** with the first-year offer (the route has checked that it is theirs and that it works) */ intro?: boolean; consentIp?: string; email?: string | null }) {
+  const { scan, user, consent, intro = false } = opts;
   const items: Sku[] = ['basic_year'];
-  const { amount } = YEARLY;
+  const amount = intro ? FIRST50.amount : YEARLY.amount;
   const price = await yearlyPriceId().catch((e) => {
     console.error('[checkout]', String(e));
     throw new Error(NOT_CONFIRMED);
@@ -63,11 +67,16 @@ export async function createCheckout(opts: { scan: ScanRow; user: User; consent:
   const sub = await s.subscriptions.create({
     customer,
     items: [{ price, quantity: 1 }],
+    ...(intro ? { discounts: [{ coupon: FIRST50.coupon }] } : {}),
     payment_behavior: 'default_incomplete',
     // Card only (Apple Pay and Google Pay are cards). Same as allowedPaymentMethodTypes in Paywall.tsx, and keeps Link out of the checkout.
     payment_settings: { save_default_payment_method: 'on_subscription', payment_method_types: ['card'] },
     expand: ['latest_invoice.confirmation_secret'],
-    metadata: { purchase_id: purchaseId, scan_id: scan.id, user_id: user.id, items: items.join(',') },
+    metadata: { purchase_id: purchaseId, scan_id: scan.id, user_id: user.id, items: items.join(','), ...(intro ? { offer: FIRST50.coupon } : {}) },
+  }).catch((e: any) => {
+    if (!intro || e?.param?.startsWith?.('discounts') !== true) throw e;
+    first50Failed(); // the coupon was deleted or used up since it was checked
+    throw new OfferUnavailable();
   });
   // The invoice must be exactly the price on screen. If anything in Stripe changes it (a customer discount, tax), stop before anyone pays.
   // (total, not amount_due: a customer's credit balance may lower what is due.)
@@ -75,12 +84,17 @@ export async function createCheckout(opts: { scan: ScanRow; user: User; consent:
   if (invoice?.total !== amount || invoice.currency !== YEARLY.currency) {
     console.error(`[checkout] Stripe invoice is ${invoice?.total} ${invoice?.currency}, expected ${amount} ${YEARLY.currency}`);
     await s.subscriptions.cancel(sub.id).catch(() => {});
+    if (intro) {
+      first50Failed();
+      throw new OfferUnavailable();
+    }
     throw new Error(NOT_CONFIRMED);
   }
   await q(
-    `insert into purchases (id, user_id, scan_id, kind, items, amount, currency, stripe_subscription_id, status, consent_text, consent_at, consent_ip)
-     values ($1,$2,$3,'checkout',$4::jsonb,$5,$6,$7,'pending',$8,now(),$9)`,
-    [purchaseId, user.id, scan.id, JSON.stringify(items), amount, CURRENCY, sub.id, consent, opts.consentIp ?? null],
+    `insert into purchases (id, user_id, scan_id, kind, items, amount, currency, stripe_subscription_id, status, consent_text, consent_at, consent_ip,
+                            withdrawal_waived, withdrawal_text, withdrawal_waived_at)
+     values ($1,$2,$3,'checkout',$4::jsonb,$5,$6,$7,'pending',$8,now(),$9,$10,$11,now())`,
+    [purchaseId, user.id, scan.id, JSON.stringify(items), amount, CURRENCY, sub.id, consent, opts.consentIp ?? null, opts.withdrawalWaived, WITHDRAWAL_WAIVER],
   );
   const clientSecret = clientSecretOf(sub);
   if (!clientSecret) throw new Error('Subscription has no payment to confirm');
@@ -264,6 +278,8 @@ async function grant(c: {
        on conflict do nothing`,
       [p.user_id, p.scan_id],
     );
+    // They are filed by hand, so someone has to know. A mail that fails must not hold back a paid purchase.
+    void adminAlert('removal bought', `Purchase ${p.id}: file the queued rows in removal_requests.`).catch(() => {});
   }
 
   // Final status last.
@@ -276,9 +292,13 @@ async function grant(c: {
   return { status: 'paid', refunded };
 }
 
-/** The one add-on sold after the purchase: the AI deep read. One payment on the saved card; it never touches the subscription. */
-export async function createDeepRead(opts: { scan: ScanRow; user: User }) {
-  const { scan, user } = opts;
+export type AddOn = 'deep_read' | 'removal';
+const ADD_ON_PRICE: Record<AddOn, number> = { deep_read: PRICES.deep_read, removal: REMOVAL_ONCE };
+
+/** The add-ons sold after the purchase: the AI deep read and the data-broker removal. One payment on the saved card; they never touch the subscription. */
+export async function createAddOn(opts: { scan: ScanRow; user: User; kind: AddOn }) {
+  const { scan, user, kind } = opts;
+  const amount = ADD_ON_PRICE[kind];
   if (!user.stripe_customer_id) throw new Error('No saved payment method');
   const s = stripe();
   const cust = (await s.customers.retrieve(user.stripe_customer_id)) as Stripe.Customer;
@@ -288,7 +308,7 @@ export async function createDeepRead(opts: { scan: ScanRow; user: User }) {
   const recent = await q1<{ id: string; status: string }>(
     `select id, status from purchases where user_id = $1 and scan_id = $2 and kind = 'upsell' and items @> $3::jsonb
        and (status = 'paid' or (status in ('pending','settling') and created_at > now() - interval '2 minutes')) order by created_at desc limit 1`,
-    [user.id, scan.id, JSON.stringify(['deep_read'])],
+    [user.id, scan.id, JSON.stringify([kind])],
   );
   if (recent) return { purchaseId: recent.id, status: recent.status === 'paid' ? ('paid' as const) : ('pending' as const) };
   const purchaseId = id('pur');
@@ -296,22 +316,22 @@ export async function createDeepRead(opts: { scan: ScanRow; user: User }) {
   const idem = (suffix: string) => ({ idempotencyKey: `upsell:${purchaseId}:${suffix}` });
 
   const pi = await s.paymentIntents.create({
-    amount: PRICES.deep_read,
+    amount,
     currency: CURRENCY,
     customer: user.stripe_customer_id,
     payment_method: pm,
     confirm: true, // on-session: the customer is right here tapping the button (3-D Secure handled in the browser)
     // Not limited to cards: it charges the saved method without a payment form, and an earlier buyer's may be a Link one.
     automatic_payment_methods: { enabled: true, allow_redirects: 'never' },
-    description: 'AI deep read',
+    description: SKU_META[kind].name,
     statement_descriptor_suffix: statementDescriptor().slice(0, 22),
-    metadata: { purchase_id: purchaseId, scan_id: scan.id, user_id: user.id, items: 'deep_read' },
+    metadata: { purchase_id: purchaseId, scan_id: scan.id, user_id: user.id, items: kind },
   }, idem('pi')).catch((e: any) => e?.raw?.payment_intent as Stripe.PaymentIntent | undefined);
   if (!pi) throw new Error('Payment failed');
   await q(
     `insert into purchases (id, user_id, scan_id, kind, items, amount, currency, stripe_payment_intent_id, status)
-     values ($1,$2,$3,'upsell','["deep_read"]'::jsonb,$4,$5,$6,'pending')`,
-    [purchaseId, user.id, scan.id, PRICES.deep_read, CURRENCY, pi.id],
+     values ($1,$2,$3,'upsell',$4::jsonb,$5,$6,$7,'pending')`,
+    [purchaseId, user.id, scan.id, JSON.stringify([kind]), amount, CURRENCY, pi.id],
   );
   if (pi.status === 'succeeded') {
     await settlePurchase(purchaseId);

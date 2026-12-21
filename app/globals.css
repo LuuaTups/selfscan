@@ -496,14 +496,6 @@ summary::-webkit-details-marker {
   animation: sheet 0.36s cubic-bezier(0.2, 0.9, 0.3, 1) both;
 }
 
-/* The last row of the sealed list dims slightly to signal more below, on two-column screens only (phones show 4 sharp rows and a button) */
-@media (min-width: 768px) {
-  .fade-rows {
-    -webkit-mask-image: linear-gradient(180deg, #000 74%, rgba(0, 0, 0, 0.48) 100%);
-    mask-image: linear-gradient(180deg, #000 74%, rgba(0, 0, 0, 0.48) 100%);
-  }
-}
-
 @keyframes pulse-dot {
   0%, 100% { opacity: 0.35; }
   50% { opacity: 1; }

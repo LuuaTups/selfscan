@@ -1,24 +1,35 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { loadStripe, type StripeElementsOptions } from '@stripe/stripe-js';
 import { Elements, ExpressCheckoutElement, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
 import { track } from '@/components/track';
 import { Spinner } from '@/components/ui';
 import { IconCheck, IconLock, IconShield } from '@/components/icons';
 import { planCode, trackBehavior, trackBehaviorOnce } from '@/lib/analytics-client';
-import { BRAND, YEARLY, YEARLY_PRICE, money } from '@/lib/config';
-import { PRICE_LINE, renewalDate, renewalTerms } from '@/lib/consent';
+import { BRAND, DAILY_PRICE, FIRST50, PRICES, YEARLY, YEARLY_PRICE, money } from '@/lib/config';
+import { INTRO_PRICE_LINE, PRICE_LINE, WITHDRAWAL_WAIVER, renewalDate, renewalTerms } from '@/lib/consent';
 import { paymentFailure } from '@/lib/declines';
+import { severity } from '@/lib/scoring';
 import { isEmail } from '@/lib/target';
 import { adEvent } from '@/components/Ads';
-import { CHECKOUT_ID, FORM_ID, OPEN_EVENT, openCheckout, type OpenDetail } from '@/lib/unlock';
-import { useRemovalPlan } from './RemovalPlan';
+import { CHECKOUT_ID, FORM_ID, OPEN_EVENT, dropBackGuard, isPaying, openCheckout, setPaying, type OpenDetail } from '@/lib/unlock';
+import { ExpiryCountdown, useTimeLeft } from './ExpiryCountdown';
+import { ScoreSimulator, type ScorePlan } from './ScoreSimulator';
 
 const stripePromise = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ? loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) : null;
 /** "$0.99": today and at every renewal. */
 const PRICE = money(YEARLY.amount, YEARLY.currency);
+/** "$1.99": the optional AI deep read, once. */
+const DEEP_READ_PRICE = money(PRICES.deep_read, YEARLY.currency);
+/** The first-year offer's price, charged today when it is applied. */
+const INTRO_PRICE = money(FIRST50.amount, YEARLY.currency);
+const dueToday = (intro: boolean) => (intro ? FIRST50.amount : YEARLY.amount);
+/** "$2.98": both, when the deep read is ticked. */
+const withDeepReadPrice = (intro: boolean) => money(dueToday(intro) + PRICES.deep_read, YEARLY.currency);
+/** Next to every pay button while the deep read is ticked: it is a second charge, and a wallet sheet only shows the first. */
+const DEEP_READ_TERMS = `Plus ${DEEP_READ_PRICE} once for the AI deep read, as a separate payment on the same card right after. It does not renew.`;
 
 /** TikTok / Instagram / Facebook in-app browsers: Apple Pay is switched off there, card is the main path. */
 function inAppBrowser(): string | null {
@@ -30,19 +41,32 @@ function inAppBrowser(): string | null {
   return null;
 }
 
+/** Apple and Google Pay are only promised where the browser offers them. */
+type Wallet = 'apple' | 'google' | 'card';
+const WALLET_LABEL: Record<Wallet, string> = { apple: 'Apple Pay', google: 'Google Pay', card: 'Secure card' };
+const SCORE_INK = { high: 'text-danger-ink', medium: 'text-warn-ink', low: 'text-positive-ink' } as const;
+
+/** The FIRST50 offer: 40 seconds after the first look at the checkout, or as the last chance on the third. The server decides (api/scans/[id]/flag). */
+type Offer = 'first_year' | 'last_chance';
+
 export type PaywallProps = {
   scanId: string;
   name: string;
+  /** May hold {n} (results found) and {records} (recordCount). */
   headline: string;
+  /** Every record in the file, from buildTeaser → compiledCount. */
+  recordCount: number;
+  /** The score as computed: never raised, never rounded up. */
+  score: number;
   total: number;
   /** Too few surface hits for "reveal all": the checkout sells the deep scan itself. */
   low: boolean;
+  /** What the removals do to the score (lib/view.ts → removalPlan). Null when there is no plan. */
+  plan: ScorePlan | null;
   /** Under the automatic-refund line right now (the deep scan may still lift it). */
   autoRefundBelow: number;
   /** Findings that count for that refund: the "possible" matches don't. */
   confirmed: number;
-  /** Data brokers among the results. */
-  brokers: number;
   /** Known data breaches the address is in (part of the total). */
   breaches: number;
   images: number;
@@ -58,6 +82,10 @@ export type PaywallProps = {
   descriptor: string;
   /** Real count of paid unlocks in the last 7 days (null below the display threshold). */
   unlocksThisWeek: number | null;
+  /** When this scan's 24 hours end (ISO date, lib/expiry.ts). The checkout keeps working after it. */
+  expiresAt: string;
+  /** The AI is configured (lib/ai → aiEnabled), so the deep read can be offered. */
+  deepReadOffer: boolean;
 };
 
 const s1 = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -79,6 +107,12 @@ export function PaywallController(p: PaywallProps) {
   const viewed = useRef(false);
   /** They have scrolled, tapped or typed on this page. */
   const [active, setActive] = useState(false);
+  const [offer, setOffer] = useState<Offer | null>(null);
+  /** They tapped the offer: everything below shows and charges its price. Never applied by itself. */
+  const [intro, setIntro] = useState(false);
+  /** When the offer may be asked for (Date.now()). */
+  const [offerAt, setOfferAt] = useState<number | null>(null);
+  const opened = useRef(false);
   const router = useRouter();
 
   useEffect(() => {
@@ -123,8 +157,40 @@ export function PaywallController(p: PaywallProps) {
     viewed.current = true;
     trackBehavior('paywall_viewed', { scanId: p.scanId, trigger });
     adEvent('InitiateCheckout', { scanId: p.scanId, value: YEARLY.amount, currency: YEARLY.currency });
-    fetch(`/api/scans/${p.scanId}/flag`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flag: 'paywall' }) }).catch(() => {});
+    void flag('paywall').then((r) => {
+      if (r?.offer) setOffer(r.offer);
+      else if (typeof r?.offerInMs === 'number') setOfferAt(Date.now() + r.offerInMs);
+    });
   }
+
+  const flag = (name: 'paywall' | 'downsell' | 'checkout_open'): Promise<{ offer?: Offer; offerInMs?: number } | null> =>
+    fetch(`/api/scans/${p.scanId}/flag`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flag: name }), keepalive: true })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+
+  /** They started to pay: an unlock tap, the card fields or a wallet. Once per page view. */
+  function markOpened() {
+    if (opened.current) return;
+    opened.current = true;
+    void flag('checkout_open');
+  }
+
+  // The offer is shown once, so it waits until the checkout is on screen, and never changes the price under a running payment.
+  useEffect(() => {
+    if (offerAt === null || offer || !inView) return;
+    let t: ReturnType<typeof setTimeout>;
+    const ask = () => {
+      if (isPaying()) {
+        t = setTimeout(ask, 2000);
+        return;
+      }
+      setOfferAt(null);
+      void flag('downsell').then((r) => r?.offer && setOffer(r.offer));
+    };
+    t = setTimeout(ask, Math.max(0, offerAt - Date.now()));
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offerAt, offer, inView]);
 
   useEffect(() => {
     if (!inView || !active) return;
@@ -151,10 +217,30 @@ export function PaywallController(p: PaywallProps) {
     track('cta_tap', { cta: 'unlock', from, item }, p.scanId);
     setNear(true);
     markViewed('cta');
+    markOpened();
     requestAnimationFrame(scrollToForm); // after the tapped item's name is in: that line sits above the form and moves it
   }
 
-  return <InlineCheckout {...p} ref={section} ready={near} label={label} onFinish={(url) => router.replace(url)} />;
+  return (
+    <InlineCheckout
+      {...p}
+      ref={section}
+      ready={near}
+      label={label}
+      offer={offer}
+      intro={intro}
+      onApply={() => {
+        track('cta_tap', { cta: 'downsell_apply', kind: offer }, p.scanId);
+        setIntro(true);
+      }}
+      onOfferGone={() => {
+        setIntro(false);
+        setOffer(null);
+      }}
+      onOpened={markOpened}
+      onFinish={(url) => void dropBackGuard().then(() => router.replace(url))}
+    />
+  );
 }
 
 /** Stripe's fields on the slate payment panel (--color-vault, --color-trust). Errors are amber: crimson is the pay button. 16px text: iOS zooms into anything smaller. */
@@ -187,98 +273,118 @@ function InlineCheckout(
     ref: React.Ref<HTMLElement>;
     ready: boolean;
     label: string | null;
+    offer: Offer | null;
+    /** The first-year offer is applied. */
+    intro: boolean;
+    onApply: () => void;
+    /** The server couldn't honour it: back to the flat price. */
+    onOfferGone: () => void;
+    onOpened: () => void;
     onFinish: (url: string) => void;
   },
 ) {
-  const removal = useRemovalPlan();
   const [today] = useState(() => new Date());
+  /** What this browser can pay with, for the trust row. null until Stripe says so, or an in-app browser rules wallets out. */
+  const [wallet, setWallet] = useState<Wallet | null>(null);
+  useEffect(() => {
+    if (inAppBrowser()) setWallet('card');
+  }, []);
 
-  const options: StripeElementsOptions = {
-    mode: 'subscription',
-    amount: YEARLY.amount,
-    currency: YEARLY.currency,
-    allowedPaymentMethodTypes: ['card'], // same as the subscription (lib/checkout.ts). Apple Pay and Google Pay are cards; Link is not offered.
-    appearance: APPEARANCE,
-  };
+  // One object until the offer is tapped: a new one makes Stripe update the fields, which must not happen while someone types in them.
+  const options = useMemo<StripeElementsOptions>(
+    () => ({
+      mode: 'subscription',
+      amount: dueToday(p.intro),
+      currency: YEARLY.currency,
+      allowedPaymentMethodTypes: ['card'], // same as the subscription (lib/checkout.ts). Apple Pay and Google Pay are cards; Link is not offered.
+      appearance: APPEARANCE,
+    }),
+    [p.intro],
+  );
 
   // The recurring terms, in plain text right under the pay button (auto-renewal laws want them there).
   // Sent with the payment and stored word for word as the consent record (lib/checkout.ts → consentText).
-  const terms = renewalTerms({ renewsOn: renewalDate(today), descriptor: p.descriptor });
+  const terms = renewalTerms({ renewsOn: renewalDate(today), descriptor: p.descriptor, intro: p.intro });
 
-  // Third line: the finding they tapped, or the headline for why they came. The plain "Unlock all {n}" ones would repeat the title.
-  const title = p.label ? `Starting with ${p.label}${p.total > 1 ? ` + ${p.total - 1} more` : ''}` : p.low || p.headline.startsWith('Unlock all') ? null : p.headline.replace('{n}', String(p.total));
-  const value = [
-    p.total > 0 ? `${p.total === 1 ? 'The finding' : `All ${p.total} findings`}, unsealed, with the exact link` : '',
-    p.breaches > 0 ? `What leaked in ${p.breaches === 1 ? 'the breach' : `each of the ${p.breaches} breaches`}, and what to change first` : '',
-    p.images > 0 ? `${p.images === 1 ? 'The photo' : `All ${p.images} photos`}, sharp, with where ${p.images === 1 ? 'it is' : 'they are'} hosted` : '',
+  const headline = p.low ? 'Unlock your full report & deep archive sweep.' : p.headline.replace('{n}', String(p.total)).replace('{records}', String(p.recordCount));
+  // The finding they tapped, named under the headline.
+  const starting = p.label ? `Starting with ${p.label}${p.total > 1 ? ` + ${p.total - 1} more` : ''}` : null;
+  const photos = p.images > 0 ? `${p.total > 0 ? (p.images === 1 ? 'the photo' : `${p.images} photos`) : p.images === 1 ? 'The photo' : `All ${p.images} photos`}` : '';
+  const found = p.total > 0 ? (p.total === 1 ? 'The finding' : `All ${p.total} findings`) : '';
+  // Always five rows, each one something this report really has.
+  const checklist = [
+    found || photos ? `${[found, photos].filter(Boolean).join(' and ')}, unsealed, with the exact link` : 'Everything the deep scan finds, with the exact link',
+    p.breaches > 0
+      ? `What leaked in ${p.breaches === 1 ? 'the breach' : `each of the ${p.breaches} breaches`}, and what to change first`
+      : p.directories > 0
+        ? `Opt-out links for ${s1(p.directories, 'people-search site')} to rule out`
+        : 'Your report on any device, through a link to your email',
     'Deep Archive & Image Scan, run right after you pay',
-    p.directories > 0 ? `Removal steps, and opt-out links for ${s1(p.directories, 'people-search site')}` : 'Removal links and steps for every finding',
+    'Removal links and steps for every finding',
     'A fresh scan every month, with an email when something new shows up',
-  ].filter(Boolean);
+  ];
 
   return (
     <section ref={p.ref} id={CHECKOUT_ID} aria-labelledby="unlock-title" className="checkout unlock-card scroll-mt-[64px] overflow-clip rounded-3xl">
-      <div className="grid gap-4 border-b border-line p-4 sm:p-6 lg:grid-cols-2 lg:items-center lg:gap-12">
+      <div className="grid grid-cols-1 lg:grid-cols-2">
         <div className="min-w-0">
-          <h2 id="unlock-title" className="text-[27px] font-semibold leading-[1.1] tracking-tight sm:text-[36px]">{p.low ? 'Unlock your full report & deep archive sweep.' : 'Unlock everything we found.'}</h2>
-          {p.low ? (
-            <p className="mt-2 max-w-[52ch] text-[15px] leading-snug text-mute">A second, deeper search starts as soon as you pay: Wayback Machine copies, old forums and pastes, image hosts and public records. Your report opens with everything it finds{p.total > 0 && ', plus what the first pass found'}.</p>
-          ) : (
-          <p className="mt-2 max-w-[52ch] text-[15px] leading-snug text-mute max-sm:hidden">See every exact link, archived post, cached photo, and public record we found — plus <span className="whitespace-nowrap">1-click</span> removal links for anything you want gone.</p>
-          )}
-          <p className="mt-2 text-[14px] font-medium leading-snug text-silver empty:hidden" aria-live="polite">{title}</p>
-        </div>
-        {/* What they are about to open, from their own scan */}
-        <div className="min-w-0 border-l border-line-strong pl-6 max-lg:hidden">
-          <div className="min-w-0">
-            <p className="truncate text-[15px] font-medium leading-tight">{p.name}</p>
-            <p className="mt-1 text-[13px] leading-snug text-silver">
-              {!p.low ? `${s1(p.total, 'finding')} dug up` : p.total > 0 ? `${s1(p.total, 'result')} so far · deep scan ready` : p.directories > 0 ? `${p.directories} broker ${p.directories === 1 ? 'directory' : 'directories'} to check · deep scan ready` : 'Deep archive scan ready'}{p.brokers > 0 && ` · ${s1(p.brokers, 'public record')}`}
-            </p>
-            {removal && removal.count > 0 && (
-              <p className="mt-0.5 text-[13px] leading-snug text-positive-ink" aria-live="polite">
-                {s1(removal.count, 'hit')} to wipe · score {removal.plan.now} → ~{removal.after}
-              </p>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid lg:grid-cols-2">
-        <div>
           {/* Desktop: the price stays next to the pay button while the longer card form scrolls. */}
           <div className="p-4 sm:p-6 lg:sticky lg:top-14">
-          <p className="flex items-baseline gap-2.5">
-            <span className="num text-[46px] font-semibold sm:text-[52px] leading-none tracking-tighter text-ink">{PRICE}</span>
-            <span className="text-[15px] font-medium leading-snug text-silver">/year <span className="whitespace-nowrap text-mute">(basically free)</span></span>
-          </p>
-          <p className="mt-2.5 text-[13px] leading-snug text-mute">One plan. Renews yearly at the same {PRICE}.</p>
-          <h3 className="mt-5 text-[14px] font-medium text-mute">Opens right after you pay</h3>
-          <ul className="mt-2.5 grid gap-2 text-[15px] leading-snug text-ink">
-            {value.map((v) => (
-              <li key={v} className="flex gap-2.5">
-                <IconCheck size={17} className="mt-px shrink-0 text-danger-ink" /> {v}
-              </li>
-            ))}
-          </ul>
+            {/* 1. Headline */}
+            <h2 id="unlock-title" className="text-[27px] font-semibold leading-[1.1] tracking-tight text-balance sm:text-[36px]">{headline}</h2>
+            {p.low && (
+              <p className="mt-2 max-w-[52ch] text-[15px] leading-snug text-mute">A second, deeper search starts as soon as you pay: Wayback Machine copies, old forums and pastes, image hosts and public records. Your report opens with everything it finds{p.total > 0 && ', plus what the first pass found'}.</p>
+            )}
+            <p className="mt-2 text-[14px] font-medium leading-snug text-silver empty:hidden" aria-live="polite">{starting}</p>
 
-          {p.confirmed < p.autoRefundBelow && (
-            <p className="mt-4 rounded-xl border border-positive/30 bg-positive/[.08] px-3 py-2.5 text-[13px] leading-snug text-silver">
-              If your complete report has fewer than {p.autoRefundBelow} findings, your payment is refunded automatically and you keep the report.{p.total > p.confirmed && ' Results matched on a similar name or username alone don’t count.'}{p.directories > 0 && (p.total > p.confirmed ? ' Neither do the sites to rule out.' : ' Sites to rule out don’t count.')}
+            {/* 2. Score, and where the removals take it. With a plan the simulator's first number is the score, so it is shown once. */}
+            <div className="mt-5 border-y border-line py-4">
+              {p.plan ? (
+                <ScoreSimulator plan={p.plan} nowLabel="Your score today" />
+              ) : (
+                <p>
+                  <span className={`num text-[52px] font-semibold leading-none tracking-tighter ${SCORE_INK[severity(p.score)]}`}>{p.score}</span>
+                  <span className="text-[18px] font-medium text-mute">/100</span>
+                  <span className="mt-2 block text-[13px] leading-snug text-mute">Your score today</span>
+                </p>
+              )}
+            </div>
+
+            {/* 3. Price */}
+            <p className="mt-5 flex items-baseline gap-2">
+              <span className="num text-[46px] font-semibold leading-none tracking-tighter text-ink sm:text-[52px]">{p.intro ? INTRO_PRICE : PRICE}</span>
+              <span className="text-[17px] font-medium text-silver">{p.intro ? 'first year' : '/ year'}</span>
             </p>
-          )}
+            <p className="mt-2 text-[14px] leading-snug text-mute">{p.intro ? `Then ${YEARLY_PRICE}, until you cancel` : `${DAILY_PRICE} a day`}</p>
+            <ExpiryCountdown expiresAt={p.expiresAt} className="mt-4" />
 
-          {p.unlocksThisWeek != null && <p className="mt-3 text-[13px] text-silver">{p.unlocksThisWeek.toLocaleString('en-US')} people unlocked their report this week</p>}
+            {/* 4. What opens */}
+            <ul className="mt-5 grid gap-2.5 text-[15px] leading-snug text-ink">
+              {checklist.map((v) => (
+                <li key={v} className="flex gap-2.5">
+                  <IconCheck size={17} className="mt-px shrink-0 text-positive-ink" /> <span className="min-w-0">{v}</span>
+                </li>
+              ))}
+            </ul>
+
+            {/* 5. Guarantee. Both halves are real: app/api/account/refund (self-serve) and lib/checkout.ts → grant (automatic). */}
+            <p className="mt-5 flex gap-2 rounded-xl border border-positive/30 bg-positive/[.08] px-3 py-2.5 text-[13px] leading-snug text-silver">
+              <IconShield size={16} className="mt-px shrink-0 text-positive-ink" />
+              <span className="min-w-0">
+                <b className="font-medium text-positive-ink">{p.refundDays}-day 1-tap refund.</b> Fewer than {p.autoRefundBelow} confirmed findings in your complete report? Refunded automatically, and you keep it.
+                {p.confirmed < p.autoRefundBelow && (p.total > p.confirmed || p.directories > 0) && ' Matches on a similar name or username, and sites to rule out, don’t count.'}
+              </span>
+            </p>
+
+            {/* 6. Trust row. Apple Pay is swapped out once we know this browser doesn't offer it. */}
+            <p className="mt-4 text-center text-[13px] font-medium leading-snug text-silver">{['Stripe', WALLET_LABEL[wallet ?? 'apple'], 'Cancel in one tap'].join(' · ')}</p>
           </div>
         </div>
 
-        <div className="p-3 pt-0 sm:p-6 sm:pt-0 lg:pl-0 lg:pt-6">
+        <div className="min-w-0 p-3 pt-0 sm:p-6 sm:pt-0 lg:pl-0 lg:pt-6">
           <div className="vault p-3.5 pt-4 sm:p-5">
-          <p className="mb-3.5 flex items-center justify-center gap-1.5 text-[11.5px] tracking-tight text-silver sm:text-[13px]">
-            <IconLock size={14} className="shrink-0 text-positive-ink max-sm:hidden" />
-            <span className="whitespace-nowrap">{YEARLY_PRICE} · Cancel in 2 clicks · Instant access</span>
-          </p>
           <div id={FORM_ID} className="scroll-mt-[64px]">
+          {p.offer && p.canPay && <FirstYearOffer offer={p.offer} applied={p.intro} expiresAt={p.expiresAt} onApply={p.onApply} />}
           {!p.canPay ? (
             <p className="rounded-xl border border-warn/50 bg-warn/10 p-3 text-sm text-warn-ink">{p.payBlockedReason}</p>
           ) : !stripePromise ? (
@@ -288,11 +394,13 @@ function InlineCheckout(
               <Checkout
                 scanId={p.scanId}
                 name={p.name}
-                cta={`${p.low ? 'Unlock full report' : `Unlock all ${p.total} results`} · ${YEARLY_PRICE}`}
                 terms={terms}
                 email={p.email ?? ''}
-                refundDays={p.refundDays}
-                autoRefundBelow={p.autoRefundBelow}
+                deepReadOffer={p.deepReadOffer}
+                intro={p.intro}
+                onOfferGone={p.onOfferGone}
+                onOpened={p.onOpened}
+                onWallet={setWallet}
                 onFinish={p.onFinish}
               />
             </Elements>
@@ -303,6 +411,7 @@ function InlineCheckout(
           )}
           </div>
 
+          {p.unlocksThisWeek != null && <p className="mt-4 text-center text-[13px] text-silver">{p.unlocksThisWeek.toLocaleString('en-US')} people unlocked their report this week</p>}
           <p className="mt-4 text-center text-[12px] leading-snug text-mute">Encrypted by Stripe · public sources only · your search is deleted after 30 days · cancel anytime from your account page</p>
           </div>
         </div>
@@ -324,25 +433,55 @@ function revealPay(fields: HTMLElement | null, button: HTMLElement | null) {
   if (by > 0) window.scrollBy({ top: by, behavior: 'smooth' });
 }
 
+/** The first-year offer, on top of the payment form. It only changes the price when tapped, and says what the renewal costs. */
+function FirstYearOffer({ offer, applied, expiresAt, onApply }: { offer: Offer; applied: boolean; expiresAt: string; onApply: () => void }) {
+  const left = useTimeLeft(expiresAt);
+  // The hours really left on this scan, never a fixed number. Nothing about expiry once that has passed.
+  const expiry = left ? ` — report expires in ${Math.ceil(left / 3_600_000)}h.` : '.';
+  return (
+    <section aria-label="First-year offer" className="mb-3 rounded-xl border border-positive/40 bg-positive/[.08] p-3" aria-live="polite">
+      <p className="text-[17px] font-semibold leading-snug text-ink">{offer === 'last_chance' ? `Last chance: ${INTRO_PRICE}${expiry}` : `First year ${INTRO_PRICE}`}</p>
+      <p className="mt-1 text-[13px] leading-snug text-silver">
+        {INTRO_PRICE} today instead of {PRICE}. Renews at {YEARLY_PRICE} after the first year, until you cancel.
+      </p>
+      {applied ? (
+        <p className="mt-2 flex min-h-11 items-center gap-2 text-[14px] font-medium text-positive-ink">
+          <IconCheck size={16} className="shrink-0" /> Applied to the price below
+        </p>
+      ) : (
+        <button type="button" onClick={onApply} className="btn-ghost mt-2.5">
+          Use {INTRO_PRICE} first year
+        </button>
+      )}
+    </section>
+  );
+}
+
 /** What the Apple Pay sheet says about the renewal. */
-const applePayYearly = (terms: string) => ({
+const applePayYearly = (terms: string, intro: boolean) => ({
   recurringPaymentRequest: {
     paymentDescription: 'Full report, yearly',
     managementURL: `${location.origin}/account`,
     billingAgreement: terms,
-    regularBilling: { amount: YEARLY.amount, label: 'Yearly', recurringPaymentIntervalUnit: 'year' as const, recurringPaymentIntervalCount: 1 },
+    ...(intro ? { trialBilling: { amount: FIRST50.amount, label: 'First year', recurringPaymentIntervalUnit: 'year' as const, recurringPaymentIntervalCount: 1, recurringPaymentEndDate: renewalDate(new Date()) } } : {}),
+    regularBilling: { amount: YEARLY.amount, label: 'Yearly', recurringPaymentIntervalUnit: 'year' as const, recurringPaymentIntervalCount: 1, ...(intro ? { recurringPaymentStartDate: renewalDate(new Date()) } : {}) },
   },
 });
 
 function Checkout(p: {
   scanId: string;
   name: string;
-  cta: string;
   /** Shown next to the pay buttons; paying accepts it. */
   terms: string;
   email: string;
-  refundDays: number;
-  autoRefundBelow: number;
+  deepReadOffer: boolean;
+  /** The first-year offer is applied: this checkout charges its price. */
+  intro: boolean;
+  onOfferGone: () => void;
+  /** They started to pay. */
+  onOpened: () => void;
+  /** Tells the trust row what this browser can pay with. */
+  onWallet: (w: Wallet) => void;
   onFinish: (url: string) => void;
 }) {
   const stripe = useStripe();
@@ -353,23 +492,41 @@ function Checkout(p: {
   // null = still loading. native = Apple Pay or Google Pay.
   const [wallets, setWallets] = useState<{ native: boolean } | null>(null);
   const [email, setEmail] = useState(p.email);
-  const bought = { scanId: p.scanId, plan: 'basic_year', plan_code: planCode('basic_year', YEARLY.amount), amount_cents: YEARLY.amount };
+  const due = dueToday(p.intro);
+  const bought = { scanId: p.scanId, plan: 'basic_year', plan_code: planCode('basic_year', due), amount_cents: due };
   /** We already know their address: one line instead of a field, until they ask to change it. */
   const [editEmail, setEditEmail] = useState(!isEmail(p.email));
+  const [name, setName] = useState('');
+  /** The withdrawal box. Always starts unticked, and no payment starts without it. */
+  const [waived, setWaived] = useState(false);
+  const [askWaiver, setAskWaiver] = useState(false);
+  const waiver = useRef<HTMLInputElement>(null);
+  /** The optional AI deep read. Always starts unticked: a paid extra is never pre-selected. */
+  const [deepRead, setDeepRead] = useState(false);
+  const withDeepRead = p.deepReadOffer && deepRead;
+  /** Its charge has been asked for. Never again from this checkout, whatever comes back. */
+  const deepReadSent = useRef(false);
+  /** One payment at a time, also for two taps faster than a render. */
+  const running = useRef(false);
   const payEmail = isEmail(email.trim()) ? email.trim() : p.email;
   const [app] = useState(inAppBrowser);
 
   // The card form is there from the start: the main button never waits for the wallet check, and a wallet that turns out
   // to be available slots in above it. Until then nothing about wallets is shown.
   const hasExpress = wallets?.native ?? false;
-  // In-app browsers switch Apple/Google Pay off, so the line under the pay button must not promise them there.
-  const cardOnly = !!app || (wallets !== null && !wallets.native);
 
   const express = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const fields = useRef<HTMLDivElement>(null);
   const payButton = useRef<HTMLButtonElement>(null);
   const errorBox = useRef<HTMLDivElement>(null);
+  /** The Apple Pay or Google Pay sheet is open, before they approve it there. */
+  const [sheet, setSheet] = useState(false);
+  // Keeps the exit reminder away from a payment (ExitIntent.tsx).
+  useEffect(() => {
+    setPaying(sheet || busy || paid);
+    return () => setPaying(false);
+  }, [sheet, busy, paid]);
   useEffect(() => {
     if (error) errorBox.current?.scrollIntoView({ block: 'nearest' });
   }, [error]);
@@ -380,16 +537,26 @@ function Checkout(p: {
     if (!cardTouched.current) {
       cardTouched.current = true;
       track('card_open', {}, p.scanId);
+      p.onOpened();
     }
     setTimeout(() => revealPay(fields.current, payButton.current), 350);
   }
 
+  /** False (and the box is brought into view) until they have ticked it. */
+  function waiverGiven(): boolean {
+    if (waived) return true;
+    setAskWaiver(true);
+    waiver.current?.scrollIntoView({ block: 'center' });
+    waiver.current?.focus({ preventScroll: true });
+    return false;
+  }
+
   /** After Stripe confirmed the payment: wait for our side to grant it. Never shows a failure from here on. */
-  async function waitForUnlock(purchaseId: string): Promise<'paid' | 'pending'> {
+  async function waitForUnlock(purchaseId: string): Promise<'paid' | 'refunded' | 'pending'> {
     for (let i = 0; i < 15; i++) {
       try {
         const r = await fetch('/api/checkout/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ purchaseId }) }).then((x) => x.json());
-        if (r.status === 'paid') return 'paid';
+        if (r.status === 'paid') return r.refunded ? 'refunded' : 'paid';
       } catch {}
       await new Promise((res) => setTimeout(res, 1500));
     }
@@ -397,16 +564,46 @@ function Checkout(p: {
   }
 
   /**
+   * The ticked extra, as its own one-time payment on the card just used. Asked for once and never retried here. Whatever goes
+   * wrong, the report opens: it offers the deep read again by itself while it isn't bought.
+   */
+  async function buyDeepRead() {
+    if (deepReadSent.current) return;
+    deepReadSent.current = true;
+    try {
+      const request = fetch('/api/upsell', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scanId: p.scanId, kind: 'deep_read' }),
+        keepalive: true,
+      }).then((r) => r.json());
+      // A slow answer must not hold back the report.
+      const data = await Promise.race([request, new Promise<null>((res) => setTimeout(() => res(null), 15_000))]);
+      if (data?.status !== 'requires_action' || !data.clientSecret || !stripe) return;
+      // The bank wants to check this payment too.
+      const { error } = await stripe.confirmPayment({
+        clientSecret: data.clientSecret,
+        confirmParams: { return_url: `${location.origin}/s/${p.scanId}/report?purchase=${data.purchaseId}` },
+        redirect: 'if_required',
+      });
+      if (!error) await waitForUnlock(data.purchaseId);
+    } catch {}
+  }
+
+  /**
    * true = paid now; false = nothing was charged (a wallet sheet shows "failed", the card form opens);
    * 'processing' = an earlier payment is being finished (nothing charged now; the page shows "unlocking").
    */
   async function pay(opts: { walletEmail?: string } = {}): Promise<boolean | 'processing'> {
-    if (!stripe || !elements) return false;
+    if (!stripe || !elements || running.current || !waived) return false;
+    running.current = true;
     const wallet = opts.walletEmail !== undefined;
     setBusy(true);
     setError(null);
-    track('cta_tap', { cta: 'pay', plan: 'basic_year', amount: YEARLY.amount, method: wallet ? 'wallet' : 'card', app }, p.scanId);
-    adEvent('AddPaymentInfo', { scanId: p.scanId, value: YEARLY.amount, currency: YEARLY.currency });
+    const extra = withDeepRead; // as ticked when they paid
+    track('cta_tap', { cta: 'pay', plan: 'basic_year', amount: due, deep_read: extra, method: wallet ? 'wallet' : 'card', app }, p.scanId);
+    p.onOpened();
+    adEvent('AddPaymentInfo', { scanId: p.scanId, value: due, currency: YEARLY.currency });
     trackBehavior('checkout_started', { ...bought, method: wallet ? 'wallet' : 'card' });
     let purchaseId: string;
     try {
@@ -415,7 +612,7 @@ function Checkout(p: {
       const res = await fetch('/api/checkout/intent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scanId: p.scanId, consent: true, consentText: p.terms, email: opts.walletEmail || payEmail }),
+        body: JSON.stringify({ scanId: p.scanId, consent: true, consentText: p.terms, withdrawalWaived: waived, email: opts.walletEmail || payEmail, ...(p.intro ? { coupon: FIRST50.coupon } : {}) }),
       });
       const data = await res.json();
       if (data.unlocked) {
@@ -429,9 +626,10 @@ function Checkout(p: {
         void waitForUnlock(earlier).then(() => p.onFinish(`/s/${p.scanId}/report?purchase=${earlier}&new=1`));
         return 'processing' as const;
       }
+      if (data.offerUnavailable) p.onOfferGone(); // the price on screen goes back to the flat one before they can tap again
       if (!res.ok) throw new Error(data.error ?? 'Payment could not start');
       // Never confirm an amount different from the one shown above the button.
-      if (data.amount !== YEARLY.amount) throw new Error('The price changed. Refresh the page and try again.');
+      if (data.amount !== due) throw new Error('The price changed. Refresh the page and try again.');
       purchaseId = data.purchaseId;
 
       const { error: confirmError } = await stripe.confirmPayment({
@@ -439,16 +637,18 @@ function Checkout(p: {
         clientSecret: data.clientSecret,
         confirmParams: {
           return_url: `${location.origin}/s/${p.scanId}/report?purchase=${data.purchaseId}&new=1`,
-          ...(!wallet ? { payment_method_data: { billing_details: { email: payEmail } } } : {}),
+          ...(!wallet ? { payment_method_data: { billing_details: { email: payEmail, ...(name.trim() ? { name: name.trim() } : {}) } } } : {}),
         },
         redirect: 'if_required',
       });
       if (confirmError) throw confirmError;
     } catch (e) {
-      // Nothing was charged. Both forms stay mounted, so everything they typed is still there.
+      // Nothing was charged. Both forms stay mounted, so everything they typed is still there: fix the CVC, tap again.
+      // The next tap gets a fresh payment from the server, which first retires this one (api/checkout/intent).
       const f = paymentFailure(e);
       setError({ message: f.message, offer: wallet ? 'card' : f.offerOther && wallets?.native ? 'wallet' : undefined });
       track('checkout_error', { message: f.message.slice(0, 120), code: f.code, method: wallet ? 'wallet' : 'card', app }, p.scanId);
+      running.current = false;
       setBusy(false);
       return false;
     }
@@ -456,10 +656,12 @@ function Checkout(p: {
     // The payment went through. From here: no error messages, no second pay button.
     setPaid(true);
     const result = await waitForUnlock(purchaseId);
-    if (result === 'paid') {
-      adEvent('Purchase', { scanId: p.scanId, value: YEARLY.amount, currency: YEARLY.currency, eventId: purchaseId, serverSide: false });
+    if (result !== 'pending') {
+      adEvent('Purchase', { scanId: p.scanId, value: due, currency: YEARLY.currency, eventId: purchaseId, serverSide: false });
       trackBehaviorOnce(`paid_${purchaseId}`, 'checkout_completed', { ...bought, purchase_id: purchaseId });
     }
+    // Only on a report that stays paid: too few findings refunds the plan by itself, and leaves little for the AI to read.
+    if (extra && result === 'paid') await buyDeepRead();
     // The report page finishes the job if we're still waiting (it shows "unlocking…" and refreshes).
     p.onFinish(`/s/${p.scanId}/report?purchase=${purchaseId}&new=1`);
     return true;
@@ -476,6 +678,35 @@ function Checkout(p: {
 
   return (
     <div>
+      <OrderSummary deepRead={withDeepRead} intro={p.intro} />
+      <Waiver
+        ref={waiver}
+        checked={waived}
+        missing={askWaiver && !waived}
+        onChange={(on) => {
+          setWaived(on);
+          track('consent_tick', { kind: 'withdrawal', on }, p.scanId);
+        }}
+      />
+
+      {p.deepReadOffer && (
+        <label className="mb-3 flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border border-vault-border px-3 py-3 text-[14px] leading-snug">
+          <input
+            type="checkbox"
+            checked={deepRead}
+            onChange={(e) => {
+              setDeepRead(e.target.checked);
+              track('paywall_bump', { kind: 'deep_read', on: e.target.checked }, p.scanId);
+            }}
+            className="mt-px h-5 w-5 shrink-0 accent-trust"
+          />
+          <span className="min-w-0">
+            <span className="block text-ink">Add the AI deep read — {DEEP_READ_PRICE} (one-time)</span>
+            <span className="mt-0.5 block text-[12px] text-mute">Optional — you can add or remove it anytime.</span>
+          </span>
+        </label>
+      )}
+
       <div ref={express} className="scroll-mt-20">
         <ExpressCheckoutElement
           options={{
@@ -490,28 +721,35 @@ function Checkout(p: {
           }}
           onLoadError={() => {
             setWallets({ native: false });
+            p.onWallet('card');
             track('wallets', { native: false, app, error: true }, p.scanId);
           }}
           onReady={(e) => {
             const m = e.availablePaymentMethods;
             const native = !!(m?.applePay || m?.googlePay);
             setWallets({ native });
+            p.onWallet(m?.applePay ? 'apple' : m?.googlePay ? 'google' : 'card');
             track('wallets', { native, applePay: !!m?.applePay, googlePay: !!m?.googlePay, app }, p.scanId);
           }}
-          onClick={({ resolve }) => {
+          onClick={({ resolve, reject }) => {
             setError(null);
+            if (!waiverGiven()) return reject();
+            setSheet(true);
+            p.onOpened();
             trackBehavior('unlock_cta_clicked', { scanId: p.scanId, surface: 'wallet_button' });
-            resolve({ applePay: applePayYearly(p.terms) });
+            resolve({ applePay: applePayYearly(p.terms, p.intro) });
           }}
+          onCancel={() => setSheet(false)}
           onConfirm={async (event) => {
             const ok = await pay({ walletEmail: event.billingDetails?.email ?? '' });
             if (ok !== true) event.paymentFailed({ reason: 'fail' });
+            setSheet(false);
           }}
         />
       </div>
 
       {/* A wallet button is a pay button too, so it carries its own one-line price. The full terms are under the main button. */}
-      {hasExpress && <p className="mt-2 text-center text-[12px] leading-snug text-silver">{PRICE_LINE}</p>}
+      {hasExpress && <p className="mt-2 text-center text-[12px] leading-snug text-silver">{p.intro ? INTRO_PRICE_LINE : PRICE_LINE}{withDeepRead && `. ${DEEP_READ_TERMS}`}</p>}
 
       {error && (
         <div ref={errorBox} className="mt-3 scroll-my-24 rounded-xl border border-warn/50 bg-warn/10 p-3 text-sm text-warn-ink" role="alert">
@@ -567,10 +805,24 @@ function Checkout(p: {
               </button>
             </p>
           )}
+          <div className="mb-3">
+            <label htmlFor="checkout-name" className="mb-1 block text-[13px] text-mute">Name on card</label>
+            <input
+              id="checkout-name"
+              type="text"
+              autoComplete="cc-name"
+              spellCheck={false}
+              maxLength={120}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="field h-12 px-3! text-[16px]"
+            />
+          </div>
           <div ref={fields}>
-          {/* Stripe's own renewal sentence for cards is off: it would sit above the button, and <Terms> below says it in full. */}
+          {/* Name and email are ours, and a billing address is only asked for when the payment can't work without it. Wallets have their own buttons above.
+              Stripe's own renewal sentence for cards is off: it would sit above the button, and <Terms> below says it in full. */}
           <PaymentElement
-            options={{ layout: 'tabs', terms: { card: 'never', applePay: 'never', googlePay: 'never' }, wallets: { applePay: 'auto', googlePay: 'auto', link: 'never' }, applePay: applePayYearly(p.terms), defaultValues: { billingDetails: { email: p.email } }, fields: { billingDetails: { email: 'never' } } }}
+            options={{ layout: 'tabs', terms: { card: 'never' }, wallets: { applePay: 'never', googlePay: 'never', link: 'never' }, defaultValues: { billingDetails: { email: p.email } }, fields: { billingDetails: { email: 'never', address: 'if_required' } } }}
             onFocus={onCardFocus}
             onLoadError={(e) => setError({ message: e.error?.message ?? 'Card form could not load.' })}
           />
@@ -579,39 +831,83 @@ function Checkout(p: {
             ref={payButton}
             onClick={() => {
               if (!isEmail(payEmail)) return setError({ message: 'Add your email. It is how you sign back in to your report.' });
+              if (!waiverGiven()) return;
               trackBehavior('unlock_cta_clicked', { scanId: p.scanId, surface: 'pay_button' });
               pay();
             }}
             disabled={busy || !stripe}
             className="btn-primary btn-danger mt-3 min-h-[60px]! gap-1.5! px-2! text-[clamp(14px,4.1vw,17px)]! leading-tight"
           >
-            {busy ? <Spinner /> : <><IconLock size={18} /> {p.cta}</>}
+            {busy ? <Spinner /> : <><IconLock size={18} /> Unlock my report — {withDeepRead ? withDeepReadPrice(p.intro) : money(due, YEARLY.currency)}</>}
           </button>
-          {/* Both are real: app/api/account/refund (self-serve) and lib/checkout.ts → grant (automatic). */}
-          <ul className="mt-2.5 grid gap-1.5 rounded-xl border border-positive/30 bg-positive/[.08] px-3 py-2.5 text-[13px] leading-snug text-silver">
-            <li className="flex gap-2">
-              <IconShield size={16} className="mt-px shrink-0 text-positive-ink" />
-              <span><b className="font-medium text-positive-ink">{p.refundDays}-day 1-tap refund</b> on your account page. No questions.</span>
-            </li>
-            <li className="flex gap-2">
-              <IconShield size={16} className="mt-px shrink-0 text-positive-ink" />
-              <span><b className="font-medium text-positive-ink">Fewer than {p.autoRefundBelow} confirmed findings?</b> Refunded automatically, and you keep the report.</span>
-            </li>
-          </ul>
-          <Terms text={p.terms} />
-          {/* Apple and Google Pay are only promised where this browser offers them */}
-          <p className="mt-3.5 text-center text-[13px] leading-snug text-silver">
-            {[...(cardOnly ? ['Secure card checkout'] : ['Apple Pay', 'Google Pay']), 'Instant access', 'Cancel anytime'].join(' · ')}
-          </p>
+          <Terms text={p.terms} intro={p.intro} />
+          {withDeepRead && <p className="mt-2 text-[13px] leading-relaxed text-silver">{DEEP_READ_TERMS}</p>}
         </div>
       <p className="mt-3 text-center text-[12px] leading-snug text-mute">{isEmail(p.name) ? 'Any card or wallet works. Only unlock a report for an email address that is yours.' : 'Any card or wallet works. Only unlock a report about yourself.'}</p>
     </div>
   );
 }
 
-/** Clickwrap: the subscription terms paying accepts, always in full under the main pay button and its two guarantees. */
-function Terms({ text }: { text: string }) {
-  return <p className="mt-3 text-[13px] leading-relaxed text-silver">{text}</p>;
+/** What is bought and what is charged now, before any way to pay. */
+function OrderSummary({ deepRead, intro }: { deepRead: boolean; intro: boolean }) {
+  return (
+    <section aria-label="Order summary" className="rounded-xl border border-vault-border bg-vault-2 px-3 py-3 text-[14px] leading-snug">
+      <p className="flex items-baseline justify-between gap-3">
+        <span className="min-w-0 text-silver">Full report, 1 year</span>
+        <span className="num shrink-0 text-[17px] font-semibold text-ink">{intro ? INTRO_PRICE : PRICE} today</span>
+      </p>
+      <p className="mt-1 text-[12px] text-mute">{intro ? `First year ${INTRO_PRICE}. Then ${YEARLY_PRICE} at every renewal.` : `Flat ${YEARLY_PRICE}. Same price at every renewal.`}</p>
+      {deepRead && (
+        <>
+          <p className="mt-2.5 flex items-baseline justify-between gap-3">
+            <span className="min-w-0 text-silver">AI deep read, one-time</span>
+            <span className="num shrink-0 text-ink">{DEEP_READ_PRICE}</span>
+          </p>
+          <p className="mt-2.5 flex items-baseline justify-between gap-3 border-t border-vault-border pt-2.5">
+            <span className="min-w-0 text-silver">Total</span>
+            <span className="num shrink-0 text-[17px] font-semibold text-ink">{withDeepReadPrice(intro)} today</span>
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** The required withdrawal box: its own tick, never pre-ticked, above every way to pay because it applies to all of them. */
+function Waiver({ ref, checked, missing, onChange }: { ref: React.Ref<HTMLInputElement>; checked: boolean; missing: boolean; onChange: (on: boolean) => void }) {
+  const hint = useId();
+  return (
+    <div className={`my-3 rounded-xl border px-3 ${missing ? 'border-warn/60 bg-warn/10' : 'border-vault-border'}`}>
+      <label className="flex min-h-12 cursor-pointer items-start gap-3 py-3 text-[14px] leading-snug text-silver">
+        <input
+          ref={ref}
+          type="checkbox"
+          required
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          aria-invalid={missing}
+          aria-describedby={missing ? hint : undefined}
+          className="mt-px h-5 w-5 shrink-0 accent-trust"
+        />
+        <span className="min-w-0">{WITHDRAWAL_WAIVER}</span>
+      </label>
+      {missing && (
+        <p id={hint} role="alert" className="pb-3 text-[13px] leading-snug text-warn-ink">
+          Tick this box to pay. Nothing has been charged.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The renewal line, then the clickwrap terms paying accepts: always in full, directly under the main pay button. */
+function Terms({ text, intro }: { text: string; intro: boolean }) {
+  return (
+    <>
+      <p className="mt-3 text-center text-[14px] font-medium leading-snug text-ink">{intro ? `${INTRO_PRICE} first year, then ${YEARLY_PRICE}. Cancel anytime.` : `${YEARLY_PRICE}, flat. Cancel anytime.`}</p>
+      <p className="mt-2 text-[13px] leading-relaxed text-silver">{text}</p>
+    </>
+  );
 }
 
 /** Desktop's way down to the checkout (phones have the sticky bar). */

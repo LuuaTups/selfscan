@@ -4,6 +4,7 @@ import { id } from './ids';
 import { getUser, getVisitorId } from './session';
 import { track } from './track';
 import { HOOKS, HOOK_CONCERN } from './config';
+import { REPORT_TTL_HOURS } from './expiry';
 import { intentToConcern, resolveIntentParam } from './intents';
 import { startScan } from './scanjob';
 import type { ScanRow } from './scans';
@@ -58,7 +59,7 @@ export async function createScan(body: ScanInput, ip: string, native = false): P
   }
 
   const scanId = id('s', 14);
-  await q('insert into scans (id, visitor_id, user_id, name, hook, ref, ip, click_fb, click_tt, vs, concern, city, contact_email, intent) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)', [
+  await q('insert into scans (id, visitor_id, user_id, name, hook, ref, ip, click_fb, click_tt, vs, concern, city, contact_email, intent, expires_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14, now() + make_interval(hours => $15))', [
     scanId,
     visitorId,
     user?.id ?? null,
@@ -74,6 +75,7 @@ export async function createScan(body: ScanInput, ip: string, native = false): P
     email,
     // The ad they clicked, or else the default intent
     (resolveIntentParam(str(body.intentParam)) ?? resolveIntentParam(str(body.intent)))?.param ?? null,
+    REPORT_TTL_HOURS, // counted from the database's now(), the same instant as created_at
   ]);
   // Start scanning right away — the scan screen connects to an already-running job.
   const row = await q1<ScanRow>('select * from scans where id = $1', [scanId]);

@@ -1,142 +1,177 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { track } from '@/components/track';
-import { isBasic, isPlus } from '@/lib/config';
+import { IconChevron } from '@/components/icons';
+import { isEmail } from '@/lib/target';
 
-type Reason = 'too_expensive' | 'done' | 'didnt_work' | 'other';
+type Reason = 'too_expensive' | 'found_nothing' | 'temporary' | 'other';
 const REASONS: [Reason, string][] = [
   ['too_expensive', 'Too expensive'],
-  ['done', 'Already cleaned up / done'],
-  ['didnt_work', "Didn't work for me"],
+  ['found_nothing', 'Found nothing'],
+  ['temporary', 'Temporary'],
   ['other', 'Other'],
 ];
-
-type Save = { title: string; body: string; cta?: string; href?: string; run?: { url: string; body: object; done: string } };
 
 type CancelProps = {
   subscriptionId: string;
   sku: string;
+  /** What the server can carry out for this subscription right now (lib/retention.ts). */
   canPause: boolean;
-  /** The purchase behind this subscription while it can still be refunded here, otherwise null. */
-  refundPurchaseId: string | null;
-  refundDays: number;
-  supportEmail: string;
+  canDiscount: boolean;
+  pauseMonths: number;
+  /** The next charge now, and after a pause. */
+  renewsOn: string;
+  renewsAfterPause: string | null;
+  /** What the plan's report was about, to scan it again. */
+  rescan: { name: string; city: string | null } | null;
+  /** Set while this plan can still be refunded on this page. */
+  refundDays: number | null;
 };
 
-/** One optional question that picks the one save offer shown. "Confirm cancel" works from the start, answered or not. */
+type Offer = { title: string; body: string; cta: string; run: () => void };
+
+/**
+ * Three steps: why, one offer that fits the answer, confirm. Cancelling is one tap from every step ("Cancel now"), so it never
+ * takes more than the 2 clicks promised at the checkout (lib/consent.ts), whatever is answered or skipped.
+ */
 export function CancelButton(p: CancelProps) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const [step, setStep] = useState<0 | 1 | 2 | 3>(0);
   const [reason, setReason] = useState<Reason | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const heading = useRef<HTMLParagraphElement>(null);
 
-  async function post(url: string, body: object, ok: string) {
+  // Each step replaces the last one: tell screen readers and keyboards where they are now.
+  useEffect(() => {
+    if (step) heading.current?.focus({ preventScroll: true });
+  }, [step]);
+
+  async function post(url: string, body: object): Promise<any | null> {
     setBusy(true);
     setError(null);
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
-    setBusy(false);
-    if (r?.ok) {
-      setDone(ok);
-      router.refresh();
-      return;
-    }
     const data = await r?.json().catch(() => null);
+    if (r?.ok) return data ?? {};
+    setBusy(false);
     setError(data?.error ?? 'Something went wrong. Nothing was changed, please try again.');
+    return null;
+  }
+
+  async function change(url: string, body: object, ok: string) {
+    if (!(await post(url, body))) return;
+    setBusy(false);
+    setDone(ok);
+    router.refresh();
+  }
+
+  const go = (to: 0 | 1 | 2 | 3) => {
+    setError(null);
+    setStep(to);
+  };
+  const cancel = () => change('/api/account/cancel', { subscriptionId: p.subscriptionId }, 'Cancelled. No further charges.');
+  const pause = () => change('/api/account/save', { subscriptionId: p.subscriptionId, action: 'pause' }, `Paused for ${p.pauseMonths} months. Your report stays open.`);
+  const discount = () => change('/api/account/save', { subscriptionId: p.subscriptionId, action: 'discount' }, '50% off is on for the next 3 months.');
+  async function rescan() {
+    if (!p.rescan) return router.push('/');
+    track('cta_tap', { cta: 'cancel_rescan' });
+    const { name, city } = p.rescan;
+    const r = await post('/api/scans', isEmail(name) ? { email: name } : { name, city });
+    if (r?.id) router.push(`/s/${r.id}/scan`); // stays busy until the scan page is there
+  }
+
+  const pauseBody = `No charges and no re-scans for ${p.pauseMonths} months. Your report stays open${p.renewsAfterPause ? `, and your next charge moves from ${p.renewsOn} to ${p.renewsAfterPause}` : ''}. It starts again by itself.`;
+  const pauseOffer: Offer | null = p.canPause ? { title: `Pause for ${p.pauseMonths} months instead?`, body: pauseBody, cta: `Pause for ${p.pauseMonths} months`, run: pause } : null;
+
+  /** One offer per answer, and only what the server can do. Null goes straight to the confirmation. */
+  function offerFor(r: Reason): Offer | null {
+    if (r === 'found_nothing')
+      return {
+        title: 'Run a free re-scan?',
+        body: `New pages turn up all the time. We’ll scan the public sources again now, at no charge.${p.refundDays ? ` You’re also still within the ${p.refundDays}-day guarantee: you can refund yourself in full under Purchases below.` : ''}`,
+        cta: 'Run my free re-scan',
+        run: rescan,
+      };
+    if (r === 'other' && p.canDiscount) return { title: '50% off for 3 months?', body: 'Keep your plan at half price for the next 3 months. After that it goes back to your regular price, until you cancel.', cta: 'Take 50% off', run: discount };
+    return pauseOffer;
   }
 
   if (done) return <p className="mt-3 text-sm text-silver" role="status">{done}</p>;
-  if (!open)
+  if (!step)
     return (
-      <button onClick={() => setOpen(true)} className="btn-ghost mt-4">
+      <button onClick={() => go(1)} className="btn-ghost mt-4">
         Cancel subscription
       </button>
     );
 
-  const save = reason ? saveOffer(reason, p) : null;
-  const cta = 'btn-primary min-h-12!';
+  const offer = reason ? offerFor(reason) : null;
+  const small = 'min-h-11 w-full py-2 text-sm text-mute underline underline-offset-4 transition-colors hover:text-ink disabled:opacity-50';
+  const title = 'mt-1 text-[18px] font-medium leading-snug outline-none! text-balance';
   return (
-    <div className="animate-tab mt-4 border-t border-vault-border pt-4">
-      <p className="text-[16px] font-medium" id={`why-${p.subscriptionId}`}>Why are you leaving?</p>
-      <p className="mt-0.5 text-[13px] text-mute">Optional. You can cancel without answering.</p>
-      <div className="mt-3 grid gap-2 sm:grid-cols-2" role="radiogroup" aria-labelledby={`why-${p.subscriptionId}`}>
-        {REASONS.map(([key, text]) => (
-          <button
-            key={key}
-            role="radio"
-            aria-checked={reason === key}
-            disabled={busy}
-            onClick={() => {
-              if (reason === key) return;
-              setReason(key);
-              track('cancel_reason', { reason: key, sku: p.sku });
-            }}
-            className={`flex min-h-12 items-center gap-2.5 rounded-xl border px-3.5 py-2 text-left text-[15px] leading-tight transition-colors ${reason === key ? 'border-silver/70 bg-vault-2 text-ink' : 'border-vault-border text-silver hover:border-silver/40 hover:bg-vault-2'}`}
-          >
-            <span className={`h-4 w-4 shrink-0 rounded-full border-2 transition-colors ${reason === key ? 'border-silver bg-silver shadow-[inset_0_0_0_2px_var(--color-vault-2)]' : 'border-mute'}`} aria-hidden />
-            {text}
-          </button>
-        ))}
-      </div>
+    <div key={step} className="animate-tab mt-4 border-t border-vault-border pt-4">
+      <p className="text-[12px] text-mute">Step {step} of 3</p>
 
-      {save && (
-        <div className="mt-3 rounded-xl border border-vault-border bg-vault-2 p-4" aria-live="polite">
-          <p className="font-medium">{save.title}</p>
-          <p className="mt-1 text-sm leading-relaxed text-mute">{save.body}</p>
-          {save.run && (
-            <button disabled={busy} onClick={() => post(save.run!.url, save.run!.body, save.run!.done)} className={`mt-3 ${cta}`}>
-              {save.cta}
-            </button>
-          )}
-          {save.href && (
-            <a href={save.href} className={`mt-3 ${cta}`}>
-              {save.cta}
-            </a>
-          )}
-        </div>
+      {step === 1 && (
+        <>
+          <p ref={heading} tabIndex={-1} id={`why-${p.subscriptionId}`} className={title}>Why are you leaving?</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2" role="group" aria-labelledby={`why-${p.subscriptionId}`}>
+            {REASONS.map(([key, text]) => (
+              <button
+                key={key}
+                disabled={busy}
+                onClick={() => {
+                  setReason(key);
+                  track('cancel_reason', { reason: key, sku: p.sku });
+                  go(offerFor(key) ? 2 : 3);
+                }}
+                className="flex min-h-12 items-center justify-between gap-2.5 rounded-xl border border-vault-border px-3.5 py-2 text-left text-[15px] leading-tight text-silver transition-colors hover:border-silver/40 hover:bg-vault-2"
+              >
+                {text}
+                <IconChevron size={16} className="shrink-0 text-mute" />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {step === 2 && offer && (
+        <>
+          <p ref={heading} tabIndex={-1} className={title}>{offer.title}</p>
+          <p className="mt-1.5 text-sm leading-relaxed text-mute">{offer.body}</p>
+          <button disabled={busy} onClick={offer.run} className="btn-primary mt-4">
+            {offer.cta}
+          </button>
+          <button disabled={busy} onClick={() => go(3)} className="btn-ghost mt-2">
+            No thanks, continue
+          </button>
+        </>
+      )}
+
+      {step === 3 && (
+        <>
+          <p ref={heading} tabIndex={-1} className={title}>Cancel your subscription?</p>
+          <p className="mt-1.5 text-sm leading-relaxed text-mute">You keep access until the end of the period you paid for, and there are no further charges.</p>
+          {p.canPause && <p className="mt-2 text-sm leading-relaxed text-mute">Or pause: {pauseBody.charAt(0).toLowerCase() + pauseBody.slice(1)}</p>}
+          <button disabled={busy} onClick={p.canPause ? pause : () => go(0)} className="btn-primary mt-4 min-h-[60px]! text-[17px]!">
+            {p.canPause ? 'Pause instead' : 'Keep my plan'}
+          </button>
+        </>
       )}
 
       {error && <p className="mt-3 text-sm text-danger-ink" role="alert">{error}</p>}
-      <button
-        disabled={busy}
-        onClick={() => post('/api/account/cancel', { subscriptionId: p.subscriptionId }, 'Cancelled. No further charges.')}
-        className="btn-ghost mt-3 border-silver/50! text-ink!"
-      >
-        Confirm cancel
+      <button disabled={busy} onClick={cancel} className={`mt-2 ${small}`}>
+        {step === 3 ? 'Cancel anyway' : 'Cancel now'}
       </button>
-      <p className="mt-1.5 text-center text-[13px] text-mute">You keep access until the end of the period you paid for.</p>
-      <button disabled={busy} onClick={() => setOpen(false)} className="mt-1 h-11 w-full text-sm text-mute underline underline-offset-4 transition-colors hover:text-ink">
-        Keep my subscription
-      </button>
+      {(step !== 3 || p.canPause) && (
+        <button disabled={busy} onClick={() => go(0)} className={small}>
+          Keep my subscription
+        </button>
+      )}
     </div>
   );
-}
-
-/** Only offers the server can carry out: the monthly Basic plan sold before can pause once. Nothing here changes a plan or its price. */
-function saveOffer(reason: Reason, p: CancelProps): Save | null {
-  const pause = { url: '/api/account/save', body: { subscriptionId: p.subscriptionId, action: 'pause' }, done: 'Paused. No charge for the next 30 days.' };
-  if (reason === 'too_expensive') {
-    if (p.canPause) return { title: 'Pause for a month?', body: 'No charge for the next 30 days. After that it restarts by itself.', cta: 'Pause 1 month', run: pause };
-    return null;
-  }
-  if (reason === 'didnt_work') {
-    if (p.refundPurchaseId)
-      return {
-        title: 'Get all your money back',
-        body: `You're within the ${p.refundDays}-day guarantee. This refunds everything you paid for this report and ends the subscription now.`,
-        cta: 'Refund me and cancel',
-        run: { url: '/api/account/refund', body: { purchaseId: p.refundPurchaseId }, done: 'Refunded and cancelled. It shows on your card in 5–10 days.' },
-      };
-    return { title: 'Tell us what went wrong', body: `Refunds from this page cover the first ${p.refundDays} days of a report. Outside that, write to us and we'll look at it.`, cta: 'Email support', href: `mailto:${p.supportEmail}?subject=${encodeURIComponent("The report didn't work for me")}` };
-  }
-  if (reason === 'done' && (isBasic(p.sku) || isPlus(p.sku))) {
-    const body = isBasic(p.sku) ? 'Data brokers often list people again. Your plan re-runs your scan every month and emails you if something shows up.' : 'Data brokers often list people again. Your alerts re-check every day and email you if removed info returns.';
-    return p.canPause ? { title: 'Removed info can come back', body: `${body} You can also pause for 30 days at no charge.`, cta: 'Pause 1 month', run: pause } : { title: 'Removed info can come back', body };
-  }
-  return null;
 }
 
 export function RefundButton({ purchaseId, days }: { purchaseId: string; days: number }) {

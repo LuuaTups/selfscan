@@ -9,7 +9,7 @@ import { IS_PROD } from './config';
 
 const EXPERIMENTS = {
   headline: { variants: ['default', 'recruiters', 'forgot'], weights: [1, 1, 1] }, // only used when the ad sends no ?hook=
-  paywallHeadline: { variants: ['A', 'B', 'C'], weights: [1, 1, 1] },
+  paywallHeadline: { variants: ['A', 'B', 'C', 'D'], weights: [1, 1, 1, 1] },
 } as const;
 
 type Experiments = typeof EXPERIMENTS;

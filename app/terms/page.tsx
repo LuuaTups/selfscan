@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Footer } from '@/components/Footer';
-import { BRAND, COMPANY, PRICES, REFUND_DAYS, SUPPORT_EMAIL, YEARLY_PRICE, money } from '@/lib/config';
+import { BRAND, COMPANY, FIRST50, PAUSE_MONTHS, PRICES, REFUND_DAYS, REMOVAL_ONCE, SUPPORT_EMAIL, YEARLY_PRICE, money } from '@/lib/config';
 
 export const metadata = { title: 'Terms' };
 
@@ -24,10 +24,16 @@ export default function Terms() {
       <p>
         Prices are in US dollars. The full report is one plan: {YEARLY_PRICE} (basically free). It is a yearly subscription. You pay for the first year
         today, and it renews automatically every year at the same {YEARLY_PRICE} until you cancel. Cancel any time in 2 clicks on the
-        account page; you keep access until the end of the period you paid for, and there are no further charges. We don&apos;t email receipts or renewal
+        account page; you keep access until the end of the period you paid for, and there are no further charges. Instead of cancelling you can pause once for {PAUSE_MONTHS} months: there are no re-scans in that time, your
+        report stays open, and your next charge moves {PAUSE_MONTHS} months later. We don&apos;t email receipts or renewal
         reminders: the renewal date is shown before you pay and on the account page.
       </p>
-      <p>The AI deep read, where it is offered inside your report, is an optional one-time {money(PRICES.deep_read)}. It does not renew and does not change your plan.</p>
+      <p>Where the first-year offer is shown and you choose it, the first year costs {money(FIRST50.amount)}. It then renews at the regular {YEARLY_PRICE} until you cancel.</p>
+      <p>The AI deep read, where it is offered at checkout or inside your report, is an optional one-time {money(PRICES.deep_read)}. It does not renew and does not change your plan.</p>
+      <p>
+        The data-broker removal, where it is offered after you unlock your report, is an optional one-time {money(REMOVAL_ONCE)}. We send the opt-out request for each data-broker listing
+        in that report. The sites decide how fast they act, usually within days to a few weeks, and we can&apos;t guarantee that every one complies. It does not renew and does not change your plan.
+      </p>
       <p>If you subscribed earlier to a different plan, its price and billing period stay as they were shown to you at checkout.</p>
       <h2 className="pt-5 text-[20px] font-medium tracking-tight text-ink">Money-back guarantee and refunds</h2>
       <p>

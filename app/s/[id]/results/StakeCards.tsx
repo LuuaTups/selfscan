@@ -13,8 +13,7 @@ export function StakeCards({ scanId, items }: { scanId: string; items: Stake[] }
             <span className="block text-[18px] font-medium leading-tight tracking-tight text-ink md:mt-4">{x.title}</span>
           </span>
           <span className="mt-3 block truncate text-[14px] leading-snug text-ink">
-            {x.sites.map((d) => d.name).join(', ')}
-            {x.more > 0 && ` +${x.more}`}
+            {x.sites.length ? `${x.sites.map((d) => d.name).join(', ')}${x.more > 0 ? ` +${x.more}` : ''}` : 'Source sealed'}
           </span>
           <span className="mt-1 block text-[14px] leading-snug text-mute">{x.why}</span>
         </UnlockTap>

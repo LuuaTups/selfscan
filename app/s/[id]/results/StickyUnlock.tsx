@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { trackBehavior } from '@/lib/analytics-client';
-import { YEARLY_PRICE } from '@/lib/config';
+import { YEARLY, YEARLY_PRICE, money } from '@/lib/config';
 import { FORM_ID, followToCheckout } from '@/lib/unlock';
 
 /** Height of the bar at the bottom: the checkout counts as on screen once it rises above it. */
 const STRIP = 88;
 const HERO_ID = 'hero-unlock';
+/** "$0.99" */
+const PRICE = money(YEARLY.amount, YEARLY.currency);
 
 /** The main button at the top of the results, with the one price. */
 export function HeroUnlock({ scanId, label }: { scanId: string; label: string }) {
@@ -33,26 +35,10 @@ export function HeroUnlock({ scanId, label }: { scanId: string; label: string })
 }
 
 /**
- * The bar along the bottom, at every width: what was found, one tap left, and what that costs.
+ * The bar along the bottom, at every width: the price and what it does, nothing else.
  * It steps aside while the button at the top or #checkout-form is on screen (also when the page opens there).
  */
-export function StickyUnlock({
-  scanId,
-  title,
-  status,
-  found,
-  label,
-}: {
-  scanId: string;
-  /** "Publicly exposed" */
-  title: string;
-  /** "14 signals found" */
-  status: string;
-  /** Something was found: the dot is red. */
-  found: boolean;
-  /** "Unlock all 8 results" */
-  label: string;
-}) {
+export function StickyUnlock({ scanId }: { scanId: string }) {
   /** What is on screen. null until the first measurement, so the bar never flashes over a checkout that is already in view. */
   const [seen, setSeen] = useState<{ hero: boolean; checkout: boolean } | null>(null);
 
@@ -76,24 +62,18 @@ export function StickyUnlock({
   const show = !!seen && !seen.hero && !seen.checkout;
   return (
     <div inert={!show} style={{ bottom: 'var(--consent-h, 0px)' }} className={`unlock-bar fixed inset-x-0 z-50 ${show ? '' : 'invisible translate-y-full opacity-0'}`}>
-      <div className="mx-auto flex max-w-[1180px] items-center justify-between gap-6 px-3 pt-2.5 sm:px-5 md:px-8">
-        <p className="flex min-w-0 items-center gap-3 text-[15px] font-medium tracking-tight max-sm:sr-only">
-          <span className={`h-2 w-2 shrink-0 ${found ? 'bg-danger' : 'bg-warn-ink'}`} aria-hidden />
-          <span className="truncate">
-            <span className="text-ink">{title}</span> {status && <span className="text-mute">· {status}</span>}
-          </span>
-        </p>
+      <div className="mx-auto max-w-[480px] px-3 pt-2.5">
         <a
           href={`#${FORM_ID}`}
           onClick={(e) => {
             trackBehavior('unlock_cta_clicked', { scanId, surface: 'sticky_bar', price: YEARLY_PRICE });
             followToCheckout(e, { from: 'sticky', tracked: true });
           }}
-          className="btn-primary btn-danger whitespace-nowrap px-4! sm:w-auto! sm:shrink-0 sm:px-7!"
+          className="btn-primary btn-danger whitespace-nowrap px-4!"
         >
-          <span>{label}</span>
+          <span className="num">{PRICE}</span>
           <span aria-hidden>·</span>
-          <span className="num whitespace-nowrap">{YEARLY_PRICE}</span>
+          <span>unlocks instantly</span>
         </a>
       </div>
     </div>

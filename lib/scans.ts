@@ -34,13 +34,19 @@ export type ScanRow = {
   notify_ready: boolean;
   contact_email: string | null;
   email_opt_in: boolean;
+  /** First look at the checkout, and how many page views got there. */
   paywall_viewed_at: string | null;
+  paywall_views: number;
+  checkout_opened_at: string | null;
+  abandoned_email_sent_at: string | null;
   downsell_shown_at: string | null;
   upsell_shown_at: string | null;
   /** Image URLs the search returned (read through parseImages: scans from before this column have none). */
   discovered_images?: string[] | null;
   deep_scanned_at?: string | null;
   created_at: string;
+  /** created_at + REPORT_TTL_HOURS (lib/expiry.ts). */
+  expires_at: string | null;
 };
 
 type FindingRow = {
@@ -203,6 +209,9 @@ export type Entitlement = {
   plan: Plan | null;
   deepRead: boolean;
   alertsUntil: Date | null;
+  /** The plan is paused until then: no re-scans, alerts or charges. The report itself stays open, it has been paid for. Null when not paused. */
+  pausedUntil: Date | null;
+  /** Bought once for this report, or an older removal subscription. */
   removal: boolean;
   /** Refunded by the old payer-name check (removed; no new purchase gets this). */
   mismatchRefund: boolean;
@@ -211,7 +220,7 @@ export type Entitlement = {
 };
 
 export async function getEntitlement(scan: ScanRow, user: User | null): Promise<Entitlement> {
-  const base: Entitlement = { covered: false, level: 'score', plan: null, deepRead: false, alertsUntil: null, removal: false, mismatchRefund: false, refunded: false };
+  const base: Entitlement = { covered: false, level: 'score', plan: null, deepRead: false, alertsUntil: null, pausedUntil: null, removal: false, mismatchRefund: false, refunded: false };
   if (!user) return base;
 
   const [purchases, subs] = await Promise.all([
@@ -219,8 +228,8 @@ export async function getEntitlement(scan: ScanRow, user: User | null): Promise<
       `select items, status, refunded_at, kind from purchases where user_id = $1 and scan_id = $2 and status in ('paid','refunded_mismatch')`,
       [user.id, scan.id],
     ),
-    q<{ sku: Sku; status: string; current_period_end: string | null }>(
-      `select sku, status, current_period_end from subscriptions where user_id = $1 and status in ('active','trialing','past_due')`,
+    q<{ sku: Sku; status: string; current_period_end: string | null; paused_until: string | null }>(
+      `select sku, status, current_period_end, paused_until from subscriptions where user_id = $1 and status in ('active','trialing','past_due')`,
       [user.id],
     ),
   ]);
@@ -237,9 +246,15 @@ export async function getEntitlement(scan: ScanRow, user: User | null): Promise<
       if (p.refunded_at) base.refunded = true;
     }
   }
+  // Over by itself once the date has passed. A plan that is running goes before a paused one; a paused plan still counts as a
+  // plan, so nobody is sold the same report twice.
+  const paused = (s: { paused_until: string | null }) => !!s.paused_until && new Date(s.paused_until) > new Date();
+  subs.sort((a, b) => Number(paused(a)) - Number(paused(b)));
   const plus = subs.find((s) => isPlus(s.sku));
   const basic = subs.find((s) => isBasic(s.sku));
   const plan: Plan | null = plus ? (plus.sku as Plan) : basic ? (basic.sku as Plan) : null;
+  const plans = [plus, basic].filter((s) => !!s);
+  const pausedUntil = plans.length && plans.every(paused) ? new Date((plus ?? basic)!.paused_until!) : null;
   // A guarantee refund keeps the report open even though the subscription was cancelled.
   const full = covered && (!!plan || base.refunded);
 
@@ -249,8 +264,9 @@ export async function getEntitlement(scan: ScanRow, user: User | null): Promise<
     level: full ? 'full' : 'score',
     plan: covered ? plan : null,
     deepRead: full && paidItems.has('deep_read'),
-    alertsUntil: full && plus?.current_period_end ? new Date(plus.current_period_end) : null,
-    removal: subs.some((s) => s.sku === 'removal'),
+    alertsUntil: full && plus?.current_period_end && !paused(plus) ? new Date(plus.current_period_end) : null,
+    pausedUntil: full ? pausedUntil : null,
+    removal: paidItems.has('removal') || subs.some((s) => s.sku === 'removal'),
   };
 }
 

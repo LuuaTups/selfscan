@@ -48,6 +48,10 @@ function answer(focus: Focus, t: Tally): { title: string; line: string } | null 
       return t.threads
         ? { title: `${t.threads} old ${s(t.threads, 'thread or page', 'threads and pages')} ${s(t.threads, 'matches', 'match')} you.`, line: 'Comments and posts stay searchable long after you stop reading them. Open to anyone, no login.' }
         : null;
+    case 'brokers':
+      return t.brokers
+        ? { title: `${t.brokers} people-search ${s(t.brokers, 'record')} ${s(t.brokers, 'matches', 'match')} you.`, line: 'These sites usually list age, addresses and relatives. They only take you out when you ask.' }
+        : null;
   }
 }
 
@@ -57,6 +61,7 @@ const EMPTY: Record<Focus, string> = {
   accounts: 'No open account came up on the first pass.',
   leaks: 'Your email came up in no breach we can check.',
   chats: 'No old thread came up on the first pass.',
+  brokers: 'No broker listing matched you on the first pass.',
 };
 
 /** Headline and line at the top. `breachChecked`: the breach index answered, so "in none" is a real answer. */
@@ -155,13 +160,17 @@ const WHY: Record<Concern, Record<Kind, string>> = {
   },
 };
 
-/** The highest-stakes kinds that were found, ordered by why they came. Counts and site names only: nothing a sealed row hides. */
-export function stakeCards(found: Finding[], order: Kind[], concern: Concern | null): Stake[] {
+/**
+ * The highest-stakes kinds that were found, ordered by why they came. Counts and site names only: nothing a sealed row hides.
+ * `hiddenId`: the finding the teaser won't name (buildTeaser → hidden). It is counted, but its site is only part of "+N".
+ */
+export function stakeCards(found: Finding[], order: Kind[], concern: Concern | null, hiddenId?: string): Stake[] {
   const cards = order
     .map((kind) => {
       const items = found.filter((f) => kindOf(f) === kind);
-      const sites = [...new Map(items.map((f) => [f.sourceDomain, { name: f.sourceName, domain: f.sourceDomain }])).values()];
-      return { kind, category: kind === 'breach' ? ('old_account' as const) : kind, count: items.length, title: s(items.length, ...TITLE[kind]), sites: sites.slice(0, 3), more: Math.max(0, sites.length - 3), why: WHY[concern ?? 'curious'][kind] };
+      const total = new Set(items.map((f) => f.sourceDomain)).size;
+      const sites = [...new Map(items.filter((f) => f.id !== hiddenId).map((f) => [f.sourceDomain, { name: f.sourceName, domain: f.sourceDomain }])).values()];
+      return { kind, category: kind === 'breach' ? ('old_account' as const) : kind, count: items.length, title: s(items.length, ...TITLE[kind]), sites: sites.slice(0, 3), more: total - Math.min(3, sites.length), why: WHY[concern ?? 'curious'][kind] };
     })
     .filter((x) => x.count > 0);
   // Leaks and people-search records are the most serious kinds there are: when there are any, they always get a place.

@@ -1,6 +1,6 @@
 import 'server-only';
 import Stripe from 'stripe';
-import { BRAND, CURRENCY, YEARLY } from './config';
+import { BRAND, CURRENCY, FIRST50, MIN_CHARGE, YEARLY } from './config';
 import { q } from './db';
 import type { User } from './session';
 
@@ -35,6 +35,36 @@ export async function yearlyPriceId(): Promise<string> {
   const byId = await s.prices.retrieve(YEARLY.priceId);
   if (!isYearlyPrice(byId)) throw new Error(`Stripe price ${YEARLY.priceId} is not the ${YEARLY.amount} ${YEARLY.currency}/year price`);
   return (yearlyPrice = byId.id);
+}
+
+let first50: { ok: boolean; at: number } | null = null;
+const FIRST50_RECHECK_MS = 5 * 60_000;
+
+/** The offer turned out not to work at the checkout: stop showing it until the next check. */
+export const first50Failed = () => {
+  first50 = { ok: false, at: Date.now() };
+};
+
+/**
+ * Whether the first-year price can really be charged: Stripe can collect that amount, and the coupon exists, is valid, lasts
+ * one invoice and takes the right amount off. Anything else means the offer is not shown and the flat price stays. Never throws.
+ */
+export async function first50Available(): Promise<boolean> {
+  if (first50 && Date.now() - first50.at < FIRST50_RECHECK_MS) return first50.ok;
+  let why: string | null = null;
+  if (FIRST50.amount < MIN_CHARGE) why = `${FIRST50.amount} is below Stripe's minimum charge of ${MIN_CHARGE}`;
+  else {
+    try {
+      const c = await stripe().coupons.retrieve(FIRST50.coupon);
+      const off = c.amount_off != null ? (c.currency === YEARLY.currency ? c.amount_off : 0) : Math.round((YEARLY.amount * (c.percent_off ?? 0)) / 100);
+      if (!c.valid || c.duration !== 'once' || off !== YEARLY.amount - FIRST50.amount) why = 'the coupon is expired, not "once", or a different amount';
+    } catch (e) {
+      why = String(e);
+    }
+  }
+  if (why) console.warn(`[${FIRST50.coupon}] offer is off: ${why}`);
+  first50 = { ok: !why, at: Date.now() };
+  return !why;
 }
 
 /** `email` is the one given at checkout; the account's own (from an earlier payment) wins. */

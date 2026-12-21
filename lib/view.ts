@@ -3,7 +3,7 @@ import type { Category, Finding } from './search/types';
 import { exposureScore, isBreach, isCoverage, isPossible, matched, weightOf } from './scoring';
 import type { Kind } from './intents';
 import { fixFor } from './fixes';
-import { spreadSites } from './spread';
+import { mixKinds, spreadSites } from './spread';
 import type { Concern } from './config';
 
 export type LockedItem = { id: string; category: Category; sourceName: string; sourceDomain: string; len: number; exposes: Exposes; match: RowLabel; badge: Badge; kind: Kind; /** matched on a similar name or username only */ possible: boolean; /** a directory to rule out, not a match */ coverage: boolean };
@@ -17,6 +17,11 @@ export type RowLabel = MatchType | typeof LOOSE_MATCH;
 /** Field-type labels only ("address", "age") — what this kind of page shows, never a value from it. */
 export type Exposes = { fields: string[]; usually: boolean };
 export type HalfItem = LockedItem & { preview: string | null };
+/** The finding the teaser only says exists. No source, kind or title: the type leaves them out so they can't reach the browser by accident. */
+export type HiddenItem = Pick<LockedItem, 'id' | 'possible'>;
+
+/** Sealed rows with a source name, on top of `full` and `half`. */
+const LOCKED_ROWS = 9;
 
 const ORDER: Category[] = ['broker', 'old_account', 'photo', 'mention', 'social'];
 
@@ -106,9 +111,14 @@ export const lock = (f: Finding): LockedItem => ({
  * The teaser split. Locked text never leaves the server.
  *  - full: one recognisable finding, fully visible (proves the results are real and about them)
  *  - half: the most surprising non-broker finding — source + first words only (never digits)
- *  - locked: up to 5 more rows with source names; broker content is never previewed
+ *  - hidden: the most surprising finding that is neither of those. Named nowhere in the teaser, and in no other group
+ *  - locked: up to 9 more rows with source names; broker content is never previewed
+ *  - more: what is left after those rows (`hidden` is not in it)
+ *  - compiledCount: every record in the file, each counted once. `locked` is the start of `rest`, so it is not added again.
+ *    `coverage` is the number of people-search sites to rule out: in the file, but never called a match.
+ * `rows` is the order of the sealed rows by kind (a breach is its own kind there); every finding of the `lead` kind goes before them.
  */
-export function buildTeaser(findings: Finding[], order: Category[] = ORDER) {
+export function buildTeaser(findings: Finding[], order: Category[] = ORDER, coverage = 0, rows: Kind[] = order, lead?: Kind) {
   const sure = (a: Finding, b: Finding) => Number(isPossible(a)) - Number(isPossible(b)); // confirmed ones first
   const social = findings.filter((f) => f.category === 'social').sort((a, b) => sure(a, b) || a.surprise - b.surprise);
   const full = social.find((f) => f.sourceDomain === 'linkedin.com') ?? social[0] ?? [...findings].sort((a, b) => sure(a, b) || a.surprise - b.surprise)[0] ?? null;
@@ -125,11 +135,23 @@ export function buildTeaser(findings: Finding[], order: Category[] = ORDER) {
   }
 
   const shown = new Set([full?.id, half?.id]);
-  const rest = findings
-    .filter((f) => !shown.has(f.id))
-    .sort((a, b) => sure(a, b) || order.indexOf(a.category) - order.indexOf(b.category) || b.surprise - a.surprise);
-  const locked = rest.slice(0, 5).map(lock);
-  return { full, half, locked, rest: rest.map(lock), more: Math.max(0, rest.length - locked.length) };
+  const left = findings.filter((f) => !shown.has(f.id)).sort((a, b) => b.surprise - a.surprise || sure(a, b));
+  const hidden: HiddenItem | null = left.length ? { id: left[0].id, possible: isPossible(left[0]) } : null;
+  // A mix of kinds, so nine rows of one kind never push the others out. Confirmed ones first.
+  const others = left.slice(1).sort(sure);
+  const first = others.filter((f) => kindOf(f) === lead);
+  const then = others.filter((f) => kindOf(f) !== lead);
+  const rest = [...spreadSites(first), ...mixKinds(then.filter((f) => !isPossible(f)), kindOf, rows), ...mixKinds(then.filter(isPossible), kindOf, rows)];
+  const locked = rest.slice(0, LOCKED_ROWS).map(lock);
+  return {
+    full,
+    half,
+    hidden,
+    locked,
+    rest: rest.map(lock),
+    more: rest.length - locked.length,
+    compiledCount: Number(!!full) + Number(!!half) + Number(!!hidden) + rest.length + coverage,
+  };
 }
 
 /** The highest-stakes real category, for the "stakes" card at the top of the teaser. */
@@ -163,7 +185,7 @@ const PLAN_MIN = 3;
 /**
  * The way out, computed with the same scoring on the person's real findings: which listings and accounts can go, and
  * what the score becomes without them. Shown next to the threat: fear without a clear fix makes people close the page.
- * The person ticks rows on and off (ScoreSimulator); everything is on at first. Past 5 rows the rest is one group row.
+ * The results show the two scores only (ScoreSimulator). Past 5 rows the rest is one group row.
  */
 export function removalPlan(findings: Finding[]): RemovalPlan | null {
   // A breach can't be taken back, and a directory without a match has no listing to take down.

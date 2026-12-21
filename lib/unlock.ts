@@ -17,3 +17,32 @@ export const openCheckout = (detail: OpenDetail) => !window.dispatchEvent(new Cu
 export function followToCheckout(e: { preventDefault: () => void }, detail: OpenDetail) {
   if (openCheckout(detail)) e.preventDefault();
 }
+
+/** A wallet sheet, a bank check or a running payment. Nothing may be put on top of it (ExitIntent.tsx). */
+let paying = false;
+export const setPaying = (on: boolean) => {
+  paying = on;
+};
+export const isPaying = () => paying;
+
+/** Marks the extra history entry that lets the results page answer the first Back press (ExitIntent.tsx). */
+export const BACK_GUARD = 'mirrorBackGuard';
+export const onBackGuard = () => !!window.history.state?.[BACK_GUARD];
+
+/**
+ * Takes that extra entry out again. Called before leaving for the paid report, which replaces the results in the history:
+ * otherwise Back from the report would land on the paywall underneath it.
+ */
+export function dropBackGuard(): Promise<void> {
+  if (!onBackGuard()) return Promise.resolve();
+  return new Promise((done) => {
+    const finish = () => {
+      clearTimeout(t);
+      window.removeEventListener('popstate', finish);
+      done();
+    };
+    const t = setTimeout(finish, 500); // a browser that never answers must not hold back a paid report
+    window.addEventListener('popstate', finish);
+    window.history.back();
+  });
+}

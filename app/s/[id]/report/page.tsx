@@ -4,8 +4,8 @@ import { q, q1 } from '@/lib/db';
 import { getEntitlement, getFindings, loadScan, scorePercentile } from '@/lib/scans';
 import { settlePurchase } from '@/lib/checkout';
 import { aiEnabled, deepRead, type DeepRead } from '@/lib/ai';
-import { archetype, confirmed, countByCategory, exposureScore, isBreach, isCoverage, matched } from '@/lib/scoring';
-import { PRICES, SKU_META, money, APP_URL } from '@/lib/config';
+import { archetype, confirmed, countByCategory, exposureScore, isBreach, isCoverage, matched, removable } from '@/lib/scoring';
+import { PRICES, REMOVAL_ONCE, SKU_META, money, APP_URL } from '@/lib/config';
 import { CATEGORY_LABEL, type Category } from '@/lib/search/types';
 import { TrackView } from '@/components/ui';
 import { TrackBehavior } from '@/components/AnalyticsTracker';
@@ -14,7 +14,7 @@ import { ScoreGauge, TierScale } from '@/components/ScoreGauge';
 import { Footer } from '@/components/Footer';
 import { UnlockReveal } from './UnlockReveal';
 import { IconBriefcase, IconHeart, IconAlert, IconTrash } from '@/components/icons';
-import { UpsellModal, BuyDeepRead } from './UpsellModal';
+import { BuyDeepRead, PostPurchaseOffers } from './UpsellModal';
 import { ShareSection } from './ShareSection';
 import { Unlocking } from './Unlocking';
 import { DiscoveredMedia } from './DiscoveredMedia';
@@ -67,9 +67,12 @@ export default async function Report({ params, searchParams }: { params: Promise
     }
   }
 
-  // The one-time AI deep read, offered right after the purchase (saved card), once. It never changes the plan.
-  const showUpsell = isNew && !ent.deepRead && aiEnabled() && !scan.upsell_shown_at;
-  if (showUpsell) await q('update scans set upsell_shown_at = now() where id = $1', [id]);
+  // One-time offers on the saved card, right after the purchase (UpsellModal.tsx). Neither changes the plan, and neither is offered
+  // when there is nothing for it to work on, or when the payment was just refunded.
+  const brokers = removable(findings).length;
+  const offerDeepRead = !ent.deepRead && aiEnabled() && own.length > 0 && !ent.refunded;
+  const offerRemoval = !ent.removal && brokers > 0 && !ent.refunded;
+  if (isNew && (offerDeepRead || offerRemoval)) await q('update scans set upsell_shown_at = coalesce(upsell_shown_at, now()) where id = $1', [id]);
 
   const grouped = [
     { label: 'Data breaches with your email', items: findings.filter(isBreach) },
@@ -118,8 +121,8 @@ export default async function Report({ params, searchParams }: { params: Promise
           </div>
           {scan.first_impression && <p className="mt-5 border-t border-line pt-4 text-center text-[16px] leading-snug text-silver">“{scan.first_impression}”</p>}
           <p className="mt-4 flex items-center justify-center gap-2.5 rounded-xl border border-line bg-surface-2 px-3 py-2.5 text-[13px] leading-snug text-silver">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-positive" />
-            {ent.alertsUntil ? 'Alerts on: we re-check every day and email you when something new appears' : 'Your report refreshes every month'}
+            <span className={`h-2 w-2 shrink-0 rounded-full ${ent.pausedUntil ? 'bg-warn' : 'bg-positive'}`} />
+            {ent.pausedUntil ? `Plan paused until ${ent.pausedUntil.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. Your report stays open; re-scans start again after that.` : ent.alertsUntil ? 'Alerts on: we re-check every day and email you when something new appears' : 'Your report refreshes every month'}
           </p>
         </section>
 
@@ -160,9 +163,9 @@ export default async function Report({ params, searchParams }: { params: Promise
         </div>
       )}
 
-      {ent.removal && counts.broker > 0 && (
+      {ent.removal && brokers > 0 && (
         <p className="card mt-6 flex gap-3 p-4 text-sm">
-          <IconTrash size={18} className="shrink-0 text-mute" /> Removal requests queued for {counts.broker} data-broker listing{counts.broker > 1 ? 's' : ''}. We&apos;ll email you as each one is removed.
+          <IconTrash size={18} className="shrink-0 text-mute" /> Removal requests queued for {brokers} data-broker listing{brokers > 1 ? 's' : ''}. We&apos;ll email you as each one is removed.
         </p>
       )}
 
@@ -170,14 +173,15 @@ export default async function Report({ params, searchParams }: { params: Promise
         <Link href="/account" className="link">Manage account &amp; subscriptions</Link>
       </p>
 
-      {showUpsell && (
-        <div className="print:hidden">
-        <UpsellModal
-          scanId={id}
-          price={money(PRICES.deep_read)}
-        />
-        </div>
-      )}
+      <PostPurchaseOffers
+        scanId={id}
+        fresh={isNew}
+        deepRead={offerDeepRead}
+        removal={offerRemoval}
+        brokers={brokers}
+        deepReadPrice={money(PRICES.deep_read)}
+        removalPrice={money(REMOVAL_ONCE)}
+      />
       <Footer />
     </div>
   );

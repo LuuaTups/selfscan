@@ -7,6 +7,7 @@ export const INTENTS = [
   { id: 'before_date', label: 'Before a date' },
   { id: 'recruiter_check', label: 'Recruiter check' },
   { id: 'old_photos', label: 'Old photos & accounts' },
+  { id: 'brokers', label: 'Data brokers' },
 ] as const;
 
 export type Intent = (typeof INTENTS)[number]['id'];
@@ -98,6 +99,15 @@ const INTENT_PARAMS: IntentMatch[] = [
     cta: 'Find my old posts',
     scope: ['records', 'accounts', 'photos'],
   },
+  {
+    param: 'brokers',
+    intent: 'brokers',
+    concern: 'safety',
+    headline: 'Data brokers are selling your address right now.',
+    sub: 'People-search sites publish addresses, relatives and phone history on millions of people. See which ones could list you, and how to get out.',
+    cta: 'See who lists me',
+    scope: ['records', 'accounts', 'photos'],
+  },
 ];
 /** The intent ids work as ?intent= values too. */
 const PARAM_ALIAS: Record<string, string> = { before_date: 'date', recruiter_check: 'recruiter', check_myself: 'self', old_photos: 'old' };
@@ -111,7 +121,8 @@ export function resolveIntentParam(raw?: string | null): IntentMatch | null {
 export function intentToConcern(intent?: string | null, intentParam?: string | null): Concern | null {
   if (intent === 'before_date') return 'dating';
   if (intent === 'recruiter_check') return 'job';
-  return intentParam === 'scam' ? 'safety' : null;
+  if (intent === 'brokers') return 'safety';
+  return intentParam === 'scam' || intentParam === 'brokers' ? 'safety' : null;
 }
 
 /** What the results put first: a category, or the breaches (which are filed under old accounts or mentions). */
@@ -121,11 +132,13 @@ export type Kind = Category | 'breach';
  * The ads that promise one specific thing: the results answer that question first (app/s/[id]/results/summary.ts) and list
  * those findings first. The other ads are framed by their concern (lib/config.ts → CONCERNS).
  */
-export type Focus = 'photos' | 'accounts' | 'leaks' | 'chats';
-export const FOCUS: Record<Focus, { order: Kind[]; dossier: string; paywall: string }> = {
+export type Focus = 'photos' | 'accounts' | 'leaks' | 'chats' | 'brokers';
+/** `lead`: every finding of this kind comes before any other. Without it the rows take one of each kind in turn, starting in `order`. */
+export const FOCUS: Record<Focus, { order: Kind[]; lead?: Kind; dossier: string; paywall: string }> = {
   photos: { order: ['photo', 'social', 'old_account', 'mention', 'breach', 'broker'], dossier: 'Where your photos and profiles turn up', paywall: 'See every photo and page we found' },
   accounts: { order: ['old_account', 'breach', 'social', 'mention', 'photo', 'broker'], dossier: 'Accounts that lead back to your email', paywall: 'See every account we traced' },
   leaks: { order: ['breach', 'broker', 'old_account', 'mention', 'social', 'photo'], dossier: 'Where your email is exposed', paywall: 'See every leak, and what to change first' },
   chats: { order: ['mention', 'old_account', 'social', 'breach', 'photo', 'broker'], dossier: 'Old threads and pages that match you', paywall: 'Open every thread and page we found' },
+  brokers: { order: ['broker', 'breach', 'old_account', 'photo', 'mention', 'social'], lead: 'broker', dossier: 'Who lists you, and what else turns up', paywall: 'See all {n} results, and how to get taken down' },
 };
 export const focusOf = (intent?: string | null): Focus | null => (intent && Object.hasOwn(FOCUS, intent) ? (intent as Focus) : null);

@@ -95,6 +95,45 @@ function tease(item: LockedItem) {
   return TEASE_BY_DOMAIN[item.sourceDomain] ?? TEASE[item.category];
 }
 
+/** The same card in one line, for the rows further down the list. */
+export function LockedLine({ item, n }: { item: LockedItem; n: number }) {
+  return (
+    <span className="flex min-h-11 items-center gap-3 py-3">
+      <Favicon domain={item.sourceDomain} size={20} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[15.5px] font-medium leading-tight tracking-tight text-ink">{item.sourceName}</span>
+        <span className="mt-1.5 flex items-center gap-2">
+          <EvidenceBadge badge={item.badge} coverage={item.coverage} />
+          {item.possible && <span className="truncate text-[12px] leading-none text-mute">Possible match</span>}
+        </span>
+      </span>
+      <span className="redact h-2.5! shrink-0" style={{ width: `${barWidth(item.id, 5)}px` }} aria-hidden />
+      <IconLock size={14} className="shrink-0 text-mute transition-colors group-hover:text-ink" />
+      <span className="sr-only">Record {n}, sealed. Tap to go to checkout.</span>
+    </span>
+  );
+}
+
+/** The most surprising result still sealed. It says that it exists and nothing else: no source, no kind, no words from it. */
+export function HiddenRow({ possible }: { possible: boolean }) {
+  return (
+    <span className="flex items-start gap-3.5 p-4 sm:p-5">
+      <span className="redact h-10! w-10! shrink-0 rounded-lg" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[18px] font-medium leading-tight tracking-tight text-ink">The one we didn&apos;t show you</span>
+        <span className="mt-3 flex gap-1.5" aria-hidden>
+          <span className="redact h-3!" style={{ width: '46%' }} />
+          <span className="redact h-3!" style={{ width: '27%' }} />
+        </span>
+        <span className="mt-3 block text-[14px] leading-snug text-mute">
+          Of the results we haven&apos;t named, this ranked as the most surprising.{possible && ' It is a possible match.'} Its source opens with your report.
+        </span>
+      </span>
+      <IconLock size={16} className="mt-0.5 shrink-0 text-mute transition-colors group-hover:text-ink" />
+    </span>
+  );
+}
+
 /**
  * One evidence card: the real source, what kind of page it is and the kinds of fields such a page shows.
  * The title is a solid bar. The real text is never sent to the browser, and nothing is made up in its place.

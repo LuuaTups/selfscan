@@ -1,4 +1,5 @@
 import 'server-only';
+import { REPORT_TTL_HOURS } from './expiry';
 
 // One tiny query interface over two drivers:
 //  - DATABASE_URL set  → real Postgres via `pg`
@@ -52,6 +53,7 @@ create table if not exists scans (
   downsell_shown_at timestamptz,
   upsell_shown_at timestamptz,
   created_at timestamptz not null default now(),
+  expires_at timestamptz,
   completed_at timestamptz
 );
 create index if not exists scans_created_idx on scans (created_at);
@@ -195,6 +197,15 @@ alter table scans add column if not exists email_opt_in boolean not null default
 alter table scans add column if not exists discovered_images jsonb not null default '[]';
 -- when the paid Deep Archive & Image Scan finished
 alter table scans add column if not exists deep_scanned_at timestamptz;
+-- when the report expires (lib/expiry.ts); scans from before this column get theirs from created_at
+alter table scans add column if not exists expires_at timestamptz;
+update scans set expires_at = created_at + interval '${REPORT_TTL_HOURS} hours' where expires_at is null;
+-- the first look at the checkout is paywall_viewed_at (above); this counts the page views that got there
+alter table scans add column if not exists paywall_views int not null default 0;
+alter table scans add column if not exists downsell_shown_at timestamptz;
+-- the last time they opened the checkout (an unlock tap, the card fields or a wallet), and the one email about leaving it
+alter table scans add column if not exists checkout_opened_at timestamptz;
+alter table scans add column if not exists abandoned_email_sent_at timestamptz;
 alter table candidates add column if not exists score int;
 alter table candidates add column if not exists first_impression text;
 alter table purchases add column if not exists kind text not null default 'checkout';
@@ -206,9 +217,17 @@ alter table purchases add column if not exists payer_name text;
 alter table purchases add column if not exists consent_text text;
 alter table purchases add column if not exists consent_at timestamptz;
 alter table purchases add column if not exists consent_ip text;
+-- the withdrawal box (lib/consent.ts -> WITHDRAWAL_WAIVER): ticked or not, its exact words, and when; null = bought before it existed
+alter table purchases add column if not exists withdrawal_waived boolean;
+alter table purchases add column if not exists withdrawal_text text;
+alter table purchases add column if not exists withdrawal_waived_at timestamptz;
 -- declined first-payment attempts (card-testing guard)
 alter table purchases add column if not exists failures int not null default 0;
 alter table subscriptions add column if not exists paused_at timestamptz;
+-- a pause from the cancel flow runs until here (lib/retention.ts); null = never paused, or the older 30-day pause
+alter table subscriptions add column if not exists paused_until timestamptz;
+-- when the cancel flow's half-price offer was taken
+alter table subscriptions add column if not exists discounted_at timestamptz;
 alter table subscriptions add column if not exists cancel_at timestamptz;
 alter table subscriptions add column if not exists annual_notice_for timestamptz;
 
