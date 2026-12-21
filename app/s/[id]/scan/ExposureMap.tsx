@@ -16,9 +16,9 @@ const OLD = new Set(['reddit', 'pinterest', 'gravatar', 'myspace', 'archive', 'v
 const WEB = new Set(['google', 'gimages', 'news', 'web', 'medium', 'flickr', 'imgur', 'deviantart', '500px', 'pastebin']);
 const ringOf = (id: string) => (SOCIAL.has(id) ? 0 : OLD.has(id) ? 1 : WEB.has(id) ? 2 : 3);
 
-/** Crimson only for data brokers; every other hit is amber. */
+/** Crimson only for data brokers; every other hit is ochre. */
 export const isBrokerSource = (id: string) => ringOf(id) === 3;
-const tint = (id: string) => (isBrokerSource(id) ? '#EF233C' : '#FBBF24');
+const tint = (id: string) => (isBrokerSource(id) ? '#EF233C' : '#D6A251');
 
 const at = (r: number, deg: number) => {
   const a = (deg * Math.PI) / 180;
@@ -81,27 +81,27 @@ export function ExposureMap({ name, sources, scanning }: { name: string; sources
     <svg viewBox="0 0 400 400" className="h-auto w-full" role="img" aria-label={`Exposure map for ${name}: ${hits.length} sources with results so far`}>
       <defs>
         <radialGradient id="map-glow">
-          <stop offset="0" stopColor="#202431" />
-          <stop offset="1" stopColor="#111217" stopOpacity="0" />
+          <stop offset="0" stopColor="#171A22" />
+          <stop offset="1" stopColor="#0B0C0F" stopOpacity="0" />
         </radialGradient>
         <linearGradient id="map-beam" gradientUnits="userSpaceOnUse" x1="200" y1="0" x2="390" y2="0">
-          <stop offset="0.2" stopColor="#DFE5EB" stopOpacity="0" />
-          <stop offset="1" stopColor="#F3F6F9" stopOpacity=".8" />
+          <stop offset="0.2" stopColor="#ECEEF2" stopOpacity="0" />
+          <stop offset="1" stopColor="#ECEEF2" stopOpacity=".8" />
         </linearGradient>
       </defs>
       <circle cx="200" cy="200" r="196" fill="url(#map-glow)" />
       {R.map((r) => (
-        <circle key={r} cx="200" cy="200" r={r} fill="none" stroke="rgba(223,229,235,.11)" />
+        <circle key={r} cx="200" cy="200" r={r} fill="none" stroke="rgba(236,238,242,.11)" />
       ))}
-      <circle cx="200" cy="200" r="194" fill="none" stroke="rgba(223,229,235,.16)" strokeDasharray="1 5.1" strokeWidth="5" />
+      <circle cx="200" cy="200" r="194" fill="none" stroke="rgba(236,238,242,.16)" strokeDasharray="1 5.1" strokeWidth="5" />
 
       {scanning && (
         <g className="radar-sweep">
           {SLICES.map((s) => (
-            <path key={s.d} d={s.d} fill="#DFE5EB" opacity={s.o} />
+            <path key={s.d} d={s.d} fill="#ECEEF2" opacity={s.o} />
           ))}
           <line x1="200" y1="200" x2="390" y2="200" stroke="url(#map-beam)" strokeWidth="1.25" />
-          <circle cx="390" cy="200" r="2" fill="#F3F6F9" />
+          <circle cx="390" cy="200" r="2" fill="#ECEEF2" />
         </g>
       )}
 
@@ -110,8 +110,8 @@ export function ExposureMap({ name, sources, scanning }: { name: string; sources
         return p && <line key={s.id} x1="200" y1="200" x2={p.x} y2={p.y} stroke={tint(s.id)} strokeOpacity=".22" />;
       })}
 
-      <circle cx="200" cy="200" r="46" fill="#111217" stroke="rgba(223,229,235,.35)" />
-      <text x="200" y={200 - (lines.length - 1) * size * 0.62} textAnchor="middle" dominantBaseline="central" fill="#F3F6F9" fontSize={size} fontWeight="500">
+      <circle cx="200" cy="200" r="46" fill="#0B0C0F" stroke="rgba(236,238,242,.35)" />
+      <text x="200" y={200 - (lines.length - 1) * size * 0.62} textAnchor="middle" dominantBaseline="central" fill="#ECEEF2" fontSize={size} className={host > 0 ? 'num' : undefined}>
         {lines.map((l, i) => (
           <tspan key={i} x="200" dy={i ? size * 1.24 : 0}>
             {l}
@@ -135,10 +135,9 @@ export function ExposureMap({ name, sources, scanning }: { name: string; sources
                   x={labels.get(s.id)!.x}
                   y={labels.get(s.id)!.y}
                   textAnchor="middle"
-                  fill="#DFE5EB"
-                  fontSize="11.5"
-                  className="num"
-                  stroke="#111217"
+                  fill="#ECEEF2"
+                  fontSize="12"
+                  stroke="#0B0C0F"
                   strokeWidth="4"
                   paintOrder="stroke"
                 >
@@ -154,8 +153,8 @@ export function ExposureMap({ name, sources, scanning }: { name: string; sources
             cy={p.y}
             r={s.state === 'checking' ? 4.5 : 3.5}
             className={s.state === 'checking' ? 'animate-pulse-dot' : ''}
-            fill={s.state === 'clear' ? '#111217' : s.state === 'checking' ? '#DFE5EB' : '#2b303b'}
-            stroke={s.state === 'clear' ? '#6B7583' : 'none'}
+            fill={s.state === 'clear' ? '#0B0C0F' : s.state === 'checking' ? '#ECEEF2' : '#2B303B'}
+            stroke={s.state === 'clear' ? '#6B7280' : 'none'}
           />
         );
       })}

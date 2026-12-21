@@ -27,13 +27,9 @@ export default function Page() {
   return (
     <>
       <TrackView screen="seo_internet_know" />
-      <HeroStage>
-        <h1 className="display display-hero-long max-w-[20ch]">What does the internet know about you?</h1>
-        <p className="mt-4 max-w-[46rem] text-pretty text-[16px] leading-relaxed text-mute md:mt-5 md:text-[18px]">Old accounts, archived pages, photos and people-search listings tied to your email.</p>
-        <HeroForm hook="stranger" refCode={null} />
-      </HeroStage>
-      <section className="mt-16 grid gap-x-16 gap-y-6 md:mt-20 lg:grid-cols-[1fr_1.6fr]">
-        <h2 className="display text-[30px] sm:text-[40px]">Questions, answered plainly</h2>
+      <HeroStage title="What does the internet know about you?" sub="Old accounts, archived pages, photos and people-search listings tied to your email." form={<HeroForm hook="stranger" refCode={null} />} />
+      <section className="hairline-t grid gap-x-14 gap-y-6 pt-10 md:pt-14 lg:grid-cols-[1fr_1.45fr]">
+        <h2 className="section-title">Questions, answered plainly</h2>
         <Faq items={FAQ} />
       </section>
       <script

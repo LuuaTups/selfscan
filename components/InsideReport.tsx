@@ -10,22 +10,22 @@ import { useSeen } from './useSeen';
 // it takes opt-outs by email, so the report really has this button for it (lib/fixes.ts → email).
 
 const FIELDS = [
-  ['Cached Snapshot', 'March 2018', 58],
-  ['What It Says', 'Old bio, past city', 82],
-  ['Old Handle', 'alex.mercer94', 52],
+  ['Cached snapshot', 'March 2018', 58],
+  ['What it says', 'Old bio, past city', 82],
+  ['Old handle', 'alex.mercer94', 52],
   ['Context', 'Deleted in 2019', 70],
 ] as const;
 const PROOF = [
-  ['See What Exists', 'Free', 'The site and the kind of thing it holds.'],
-  ['See Exactly What It Is', 'Right away', 'The link, the saved copy and what it gives away.'],
-  ['Wipe It, If You Want', 'Optional', 'Press send, then check that the link is dead.'],
+  ['See what exists', 'Free', 'The site and the kind of thing it holds.'],
+  ['See exactly what it is', 'Right away', 'The link, the saved copy and what it gives away.'],
+  ['Wipe it, if you want', 'Optional', 'Press send, then check that the link is dead.'],
 ];
 
 function Column({ title, aside, children, className = '' }: { title: string; aside: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <div className={`min-w-0 py-7 lg:px-8 lg:py-9 ${className}`}>
       <div className="flex h-6 items-center justify-between gap-3">
-        <h3 className="whitespace-nowrap text-[17px] font-medium tracking-tight">{title}</h3>
+        <h3 className="whitespace-nowrap font-display text-[27px] leading-none">{title}</h3>
         {aside}
       </div>
       {children}
@@ -40,8 +40,8 @@ export function InsideReport() {
   const [ref, seen] = useSeen<HTMLDivElement>();
   return (
     <div>
-      <div className="hairline-t grid max-lg:divide-y max-lg:divide-white/[.08] lg:grid-cols-[1fr_1fr_1.22fr] lg:divide-x lg:divide-white/[.08]">
-        <Column title="Free Preview" aside={<span className="flex items-center gap-2 text-[13px] text-mute">Sealed <IconLock size={16} /></span>} className="lg:pl-0!">
+      <div className="hairline-t grid max-lg:divide-y max-lg:divide-line lg:grid-cols-[1fr_1fr_1.22fr] lg:divide-x lg:divide-line">
+        <Column title="Free preview" aside={<span className="flex items-center gap-2 text-[13px] text-mute">Sealed <IconLock size={16} /></span>} className="lg:pl-0!">
           <dl className="mt-5">
             {FIELDS.map(([k, , w]) => (
               <div key={k} className={row}>
@@ -56,7 +56,7 @@ export function InsideReport() {
         </Column>
 
         <Column
-          title="Unlocked Discovery"
+          title="Unlocked"
           aside={
             <span className="flex items-center gap-2 text-[13px] text-mute">
               <Favicon domain="web.archive.org" size={16} /> Wayback
@@ -83,8 +83,8 @@ export function InsideReport() {
           </div>
         </Column>
 
-        <Column title="1-Click Takedown" aside={<span className="text-[13px] text-mute">Already written</span>} className="lg:pr-0!">
-          <div className="mt-5 overflow-hidden rounded-xl border border-line-strong bg-surface">
+        <Column title="The takedown" aside={<span className="text-[13px] text-mute">Already written</span>} className="lg:pr-0!">
+          <div className="mt-5 overflow-hidden border border-line bg-surface">
             <dl className="px-4 text-[13.5px] sm:px-5">
               <div className="hairline-b flex gap-3 py-3"><dt className="w-14 shrink-0 text-mute">To</dt><dd className="min-w-0 truncate">privacyrequest@whitepages.com</dd></div>
               <div className="hairline-b flex gap-3 py-3"><dt className="w-14 shrink-0 text-mute">Subject</dt><dd className="min-w-0 truncate">Please remove my listing</dd></div>
@@ -105,13 +105,13 @@ export function InsideReport() {
         </Column>
       </div>
 
-      <ol className="hairline-t grid max-lg:divide-y max-lg:divide-white/[.08] lg:grid-cols-[1fr_1fr_1.22fr] lg:divide-x lg:divide-white/[.08]">
+      <ol className="hairline-t grid max-lg:divide-y max-lg:divide-line lg:grid-cols-[1fr_1fr_1.22fr] lg:divide-x lg:divide-line">
         {PROOF.map(([t, day, note]) => (
           <li key={t} className="py-5 lg:px-8 lg:py-7 lg:first:pl-0 lg:last:pr-0">
             <div>
               <p className="flex items-baseline justify-between gap-3 text-[16px] font-medium tracking-tight">
                 <span>{t}</span>
-                <span className="num shrink-0 text-[12px] font-normal text-mute">{day}</span>
+                <span className="shrink-0 text-[13px] font-normal text-mute">{day}</span>
               </p>
               <p className="mt-1 text-[14px] leading-snug text-mute">{note}</p>
             </div>

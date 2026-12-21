@@ -14,14 +14,14 @@ const ROWS: [Category, string, string][] = [
 ];
 
 /** ImageResponse only bundles a regular-weight font, so heavier text is drawn with an outline in its own colour. */
-const bold = (px: number, color = '#F3F6F9') => ({ WebkitTextStroke: `${px}px ${color}` });
+const bold = (px: number, color = '#ECEEF2') => ({ WebkitTextStroke: `${px}px ${color}` });
 
-const SILVER = '#DFE5EB';
-const MUTE = '#8E98A4';
-const LINE = 'rgba(223,229,235,0.14)';
+const SILVER = '#ECEEF2';
+const MUTE = '#8B92A0';
+const LINE = 'rgba(236,238,242,0.14)';
 
 /** Same colours and cut-offs as the gauge on the site. */
-const COLOR = { low: '#2DD4A0', medium: '#FBBF24', high: '#FF6470' };
+const COLOR = { low: '#5BB98C', medium: '#D6A251', high: '#EF233C' };
 
 // 9:16 collectible card: tier, score and counts. No name, no sources, nothing from the findings themselves.
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -44,7 +44,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 
   return new ImageResponse(
     (
-      <div style={{ width: '100%', height: '100%', display: 'flex', background: '#0B0C10', color: '#F3F6F9', padding: '56px', fontFamily: 'sans-serif' }}>
+      <div style={{ width: '100%', height: '100%', display: 'flex', background: '#0B0C0F', color: '#ECEEF2', padding: '56px', fontFamily: 'sans-serif' }}>
         <div
           style={{
             width: '100%',
@@ -53,10 +53,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
             flexDirection: 'column',
             justifyContent: 'space-between',
             border: `2px solid ${LINE}`,
-            borderRadius: 56,
+            borderRadius: 8,
             padding: '72px 68px 68px',
-            backgroundColor: '#111217',
-            backgroundImage: `radial-gradient(circle at 50% 33%, ${color}2E, rgba(17,18,23,0) 58%)`,
+            backgroundColor: '#12141A',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -65,7 +64,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
                 <path d="M14 50V14l18 20 18-20v36" stroke={SILVER} strokeWidth="6" />
                 <path d="M6 43 58 29" stroke="#EF233C" strokeWidth="3.5" />
               </svg>
-              <div style={{ display: 'flex', marginLeft: 24, fontSize: 40, letterSpacing: 8, textTransform: 'uppercase', ...bold(1.5) }}>{BRAND}</div>
+              <div style={{ display: 'flex', marginLeft: 24, fontSize: 40, ...bold(1.5) }}>{BRAND}</div>
             </div>
             <div style={{ display: 'flex', fontSize: 34, color: MUTE }}>{`Tier ${tier + 1} of 5`}</div>
           </div>
@@ -73,7 +72,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
             <div style={{ display: 'flex', position: 'relative', width: 560, height: 560, alignItems: 'center', justifyContent: 'center' }}>
               <svg width="560" height="560" viewBox="0 0 200 200" fill="none" style={{ position: 'absolute', top: 0, left: 0 }}>
-                <path d={arcPath(100, 100, 90, 270)} stroke="rgba(223,229,235,0.1)" strokeWidth="7" strokeLinecap="round" />
+                <path d={arcPath(100, 100, 90, 270)} stroke="rgba(236,238,242,0.1)" strokeWidth="7" strokeLinecap="round" />
                 {score > 0 && <path d={arcPath(100, 100, 90, (270 * score) / 100)} stroke={color} strokeWidth="7" strokeLinecap="round" />}
               </svg>
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -86,23 +85,23 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
             <div style={{ display: 'flex', fontSize: 36, color: SILVER, marginTop: 18, textAlign: 'center' }}>{line}</div>
             <div style={{ display: 'flex', marginTop: 44 }}>
               {[0, 1, 2, 3, 4].map((i) => (
-                <div key={i} style={{ width: 132, height: 10, borderRadius: 5, marginLeft: i ? 12 : 0, background: i <= tier ? color : 'rgba(223,229,235,0.12)' }} />
+                <div key={i} style={{ width: 132, height: 10, borderRadius: 5, marginLeft: i ? 12 : 0, background: i <= tier ? color : 'rgba(236,238,242,0.12)' }} />
               ))}
             </div>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             {[[total, total === 1 ? 'public result' : 'public results'] as const, ...rows.slice(0, 4).map(([c, one, many]) => [counts[c], counts[c] === 1 ? one : many] as const)].map(([n, text], i) => (
-              <div key={text} style={{ display: 'flex', justifyContent: 'space-between', borderTop: `2px solid ${LINE}`, padding: '17px 4px', fontSize: 38, color: i ? MUTE : '#F3F6F9' }}>
+              <div key={text} style={{ display: 'flex', justifyContent: 'space-between', borderTop: `2px solid ${LINE}`, padding: '17px 4px', fontSize: 38, color: i ? MUTE : '#ECEEF2' }}>
                 <div style={{ display: 'flex' }}>{text}</div>
-                <div style={{ display: 'flex', color: '#F3F6F9' }}>{String(n)}</div>
+                <div style={{ display: 'flex', color: '#ECEEF2' }}>{String(n)}</div>
               </div>
             ))}
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
             <div style={{ display: 'flex', fontSize: 44, ...bold(1.2) }}>Can you hide better?</div>
-            <div style={{ display: 'flex', justifyContent: 'center', width: '100%', marginTop: 28, fontSize: 40, background: SILVER, color: '#0B0C10', padding: '32px 30px', borderRadius: 24, ...bold(1.2, '#0B0C10') }}>{`Scan yours → ${link}`}</div>
+            <div style={{ display: 'flex', justifyContent: 'center', width: '100%', marginTop: 28, fontSize: 40, background: SILVER, color: '#0B0C0F', padding: '32px 30px', borderRadius: 6, ...bold(1.2, '#0B0C0F') }}>{`Scan yours → ${link}`}</div>
           </div>
         </div>
       </div>

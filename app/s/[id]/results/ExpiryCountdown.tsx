@@ -31,15 +31,15 @@ export function ExpiryCountdown({ expiresAt, className = '' }: { expiresAt: stri
   const left = useTimeLeft(expiresAt);
   const over = left === 0;
   return (
-    <div className={`flex min-h-12 items-center justify-between gap-3 rounded-xl border border-warn/40 bg-warn/[.07] px-3 py-2.5 text-[13px] leading-snug ${className}`}>
+    <div className={`flex min-h-12 items-center justify-between gap-3 border-y border-line py-3 text-[14px] leading-snug ${className}`}>
       {over ? (
         <p className="min-w-0 text-silver">
-          <b className="font-semibold text-warn-ink">Last chance</b> · You can still unlock this report.
+          <b className="font-medium text-ink">Last chance</b> · You can still unlock this report.
         </p>
       ) : (
         <>
           <p className="min-w-0 text-silver">Your report is cached for {REPORT_TTL_HOURS} hours</p>
-          <span role="timer" aria-label="Time left" className="num shrink-0 text-[17px] font-semibold tabular-nums text-warn-ink">
+          <span role="timer" aria-label="Time left" className="num shrink-0 text-[17px] text-ink">
             {left === null ? '--:--:--' : hms(left)}
           </span>
         </>

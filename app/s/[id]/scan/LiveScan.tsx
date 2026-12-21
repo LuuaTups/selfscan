@@ -246,12 +246,12 @@ export function LiveScan({
   return (
     <div className="grid gap-x-14 pt-5 md:pt-10 lg:grid-cols-[1.05fr_1fr]">
       <div className="min-w-0 lg:sticky lg:top-[84px] lg:self-start">
-        <h1 className="text-center text-[clamp(20px,6.1vw,26px)] font-medium leading-tight tracking-tight sm:text-[34px] lg:text-left">
+        <h1 className="display text-[clamp(30px,8.8vw,38px)] sm:text-[52px]">
           {failed ? 'Scan paused' : allShown ? (hitCount ? 'This is public right now' : 'First pass complete') : focus ? LOOKING[focus] : 'Pulling everything public on you'}
         </h1>
         {byEmail && !failed && (
-          <p className="mt-1.5 truncate text-center text-[13px] leading-snug text-mute lg:text-left">
-            {allShown ? 'Target scanned:' : 'Target:'} <span className="text-silver">{name}</span>
+          <p className="mt-2 truncate text-[14px] leading-snug text-mute">
+            {allShown ? 'Target scanned:' : 'Target:'} <span className="num text-silver">{name}</span>
           </p>
         )}
         <div className="mx-auto mt-2 max-w-[min(300px,31dvh)] sm:max-w-[460px] lg:mx-0 lg:max-w-[500px]">
@@ -260,34 +260,34 @@ export function LiveScan({
       </div>
 
       <div className="min-w-0">
-        <div className="num mt-3 flex items-end justify-between text-[12px] text-mute lg:mt-0">
+        <div className="mt-3 flex items-end justify-between text-[14px] tabular-nums text-mute lg:mt-0">
           <span>
             {allShown ? total : shown}/{total || '…'} sources checked
           </span>
-          <span className="text-[14px] text-ink">{pct}%</span>
+          <span className="font-display text-[26px] leading-none text-ink">{pct}%</span>
         </div>
-        <div className="mt-2 h-1 overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-label="Scan progress" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-          <div className="h-full rounded-full bg-silver transition-[width] duration-500 ease-out" style={{ width: `${pct}%` }} />
+        <div className="mt-2.5 h-[2px] overflow-hidden bg-surface-3" role="progressbar" aria-label="Scan progress" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-full bg-ink transition-[width] duration-500 ease-out" style={{ width: `${pct}%` }} />
         </div>
-        <div className="mt-3 rounded-xl border border-line-strong bg-surface p-3.5" aria-live="off">
+        <div className="mt-5" aria-live="off">
           <p className="flex items-end gap-2.5">
-            <span className={`num text-[44px] font-medium leading-[.85] tracking-tighter ${hitCount ? 'text-danger-ink' : 'text-mute'}`}>{hitCount}</span>
-            <span className="pb-px text-[15px] font-medium leading-tight tracking-tight">
+            <span className={`numeral text-[76px] ${hitCount ? 'text-danger' : 'text-mute'}`}>{hitCount}</span>
+            <span className="font-display text-[24px] leading-none text-silver">
               {allShown ? `public trace${hitCount === 1 ? '' : 's'} exposed` : `raw match${hitCount === 1 ? '' : 'es'} so far`}
             </span>
           </p>
-          <dl className="mt-3 grid grid-cols-2 gap-x-4 border-t border-line pt-1.5">
+          <dl className="mt-5 border-b border-line">
             {tally.map((t) => (
-              <div key={t.label} className="flex items-center justify-between gap-2 py-1.5">
-                <dt className="text-[13px] leading-tight text-mute">{t.label}</dt>
-                <dd key={t.n} className={`num text-[17px] font-medium leading-none ${t.n ? `animate-tab ${t.hot ? 'text-danger-ink' : 'text-warn-ink'}` : 'text-dim'}`}>{t.n}</dd>
+              <div key={t.label} className="ledger-row py-2!">
+                <dt className="text-[15px] leading-tight text-silver">{t.label}</dt>
+                <dd key={t.n} className={`font-display text-[23px] leading-none ${t.n ? `animate-tab ${t.hot ? 'text-danger-ink' : 'text-warn-ink'}` : 'text-dim'}`}>{t.n}</dd>
               </div>
             ))}
           </dl>
         </div>
         {/* Fixed height, so nothing below moves while the names change */}
         {!failed && (
-          <div className="mt-3 rounded-xl border border-line bg-surface px-3.5 pb-2.5 pt-3">
+          <div className="border-b border-line pb-3 pt-4">
             <ol className="space-y-1.5" aria-label="Scan stages">
               {STAGES.map(({ label }, i) => {
                 const state = stageDone[i] ? 'done' : i === stageNow ? 'now' : 'next';
@@ -307,12 +307,12 @@ export function LiveScan({
                       {label}
                       {state === 'done' && <span className="sr-only"> (done)</span>}
                     </span>
-                    <span className="num text-[11px] text-dim" aria-hidden>{i + 1}/{STAGES.length}</span>
+                    <span className="text-[12px] tabular-nums text-dim" aria-hidden>{i + 1}/{STAGES.length}</span>
                   </li>
                 );
               })}
             </ol>
-            <p className="num mt-2.5 truncate border-t border-line pt-2.5 text-[12px] leading-tight text-mute">
+            <p className="mt-3 truncate text-[13px] leading-snug text-mute">
               {allShown && holding
                 ? hitCount
                   ? 'All in. Add your email, or wait a moment…'
@@ -334,7 +334,7 @@ export function LiveScan({
         )}
 
         {earlyHit && (
-          <div className="animate-rise card mt-3 flex items-center gap-3 p-4">
+          <div className="animate-rise flex items-center gap-3 border-b border-line py-4">
             <Favicon domain={earlyHit.sourceDomain} size={22} />
             <p className="flex-1 text-[15px]">
               <b className="font-medium">Match on {earlyHit.sourceName}.</b> <span className="text-mute">Open to anyone, no login.</span>
@@ -362,7 +362,7 @@ export function LiveScan({
           (snap.reason === 'busy' ? (
             <BusyCard scanId={scanId} known={email} />
           ) : (
-            <div className="mt-4 rounded-2xl border border-danger/40 bg-danger/10 p-4">
+            <div className="mt-4 border-l border-danger py-1 pl-5">
               <p className="font-medium">The scan hit a problem.</p>
               <button className="btn-ghost mt-3" onClick={() => location.reload()}>
                 Try again
@@ -370,21 +370,21 @@ export function LiveScan({
             </div>
           ))}
 
-        <ul className="num mt-4 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface" aria-label="Sources checked">
+        <ul className="divide-y divide-line border-b border-line" aria-label="Sources checked">
           {!allShown &&
             !failed &&
             checking.map((s) => (
-              <li key={`c-${s.id}`} className="flex h-11 items-center gap-3 px-4">
+              <li key={`c-${s.id}`} className="flex h-11 items-center gap-3">
                 <Favicon domain={s.domain} size={17} />
-                <span className="flex-1 truncate text-[13px] text-mute">{s.name}</span>
+                <span className="flex-1 truncate text-[15px] text-mute">{s.name}</span>
                 <Spinner className="h-3.5 w-3.5 text-mute" />
               </li>
             ))}
           {[...revealed].reverse().map((s) => (
-            <li key={s.id} className="animate-rise flex h-11 items-center gap-3 px-4">
+            <li key={s.id} className="animate-rise flex h-11 items-center gap-3">
               <Favicon domain={s.domain} size={17} />
-              <span className="flex-1 truncate text-[13px]">{s.name}</span>
-              {s.hits > 0 ? <span className={`text-[13px] font-medium ${isBrokerSource(s.id) ? 'text-danger-ink' : 'text-warn-ink'}`}>{s.hits} {allShown ? 'exposed' : s.hits === 1 ? 'match' : 'matches'}</span> : <span className="text-[13px] text-dim">checked</span>}
+              <span className="flex-1 truncate text-[15px]">{s.name}</span>
+              {s.hits > 0 ? <span className={`text-[14px] tabular-nums ${isBrokerSource(s.id) ? 'text-danger-ink' : 'text-warn-ink'}`}>{s.hits} {allShown ? 'exposed' : s.hits === 1 ? 'match' : 'matches'}</span> : <span className="text-[14px] text-dim">checked</span>}
             </li>
           ))}
         </ul>
@@ -407,12 +407,12 @@ function EmailCard({ scanId, onTyping, onSent }: { scanId: string; onTyping: (on
   }
   if (state === 'sent')
     return (
-      <p className="animate-rise card mt-3 flex items-center gap-2 p-4 text-sm">
+      <p className="animate-rise flex items-center gap-2 border-b border-line py-4 text-[15px]">
         <IconCheck size={16} className="text-silver" /> Link sent: you can open your results on any device.
       </p>
     );
   return (
-    <form onSubmit={save} className="animate-rise card mt-3 p-4">
+    <form onSubmit={save} className="animate-rise border-b border-line py-5">
       <p className="text-[16px] font-medium">Get your results link by email</p>
       <p className="mt-0.5 text-[13px] text-mute">In-app browsers forget pages. The link reopens your results on any device.</p>
       <div className="mt-2 flex gap-2">
@@ -432,7 +432,7 @@ function EmailCard({ scanId, onTyping, onSent }: { scanId: string; onTyping: (on
           Email me
         </button>
       </div>
-      <label className="mt-2 flex items-center gap-2 text-[12px] text-mute">
+      <label className="mt-2 flex items-center gap-2 text-[13px] text-mute">
         <input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} className="h-4 w-4 accent-[var(--color-accent)]" />
         Also tell me if new results appear and before my results are deleted
       </label>

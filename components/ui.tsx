@@ -23,7 +23,7 @@ export function Favicon({ domain, size = 20 }: { domain: string; size?: number }
   const [failed, setFailed] = useState(false);
   if (failed)
     return (
-      <span style={{ width: size, height: size, fontSize: size * 0.55 }} className="inline-flex shrink-0 items-center justify-center rounded-[4px] bg-surface-3 font-semibold uppercase text-silver">
+      <span style={{ width: size, height: size, fontSize: size * 0.55 }} className="inline-flex shrink-0 items-center justify-center rounded-[2px] bg-surface-3 font-semibold uppercase text-silver">
         {domain[0]}
       </span>
     );
@@ -40,7 +40,7 @@ export function Favicon({ domain, size = 20 }: { domain: string; size?: number }
       height={size}
       loading="lazy"
       onError={() => setFailed(true)}
-      className={`shrink-0 rounded-[4px] ${BLACK_MARKS.has(domain) ? 'invert' : ''}`}
+      className={`shrink-0 rounded-[2px] ${BLACK_MARKS.has(domain) ? 'invert' : ''}`}
       style={{ width: size, height: size }}
     />
   );
@@ -49,7 +49,7 @@ export function Favicon({ domain, size = 20 }: { domain: string; size?: number }
 export function Avatar({ name, size = 56 }: { name: string; size?: number }) {
   const initials = name.split(' ').filter(Boolean).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
   return (
-    <div style={{ width: size, height: size }} className="num flex shrink-0 items-center justify-center rounded-full border border-line-strong bg-[radial-gradient(circle_at_30%_20%,#2a2f3a,#16181f)] text-[15px] font-medium text-silver">
+    <div style={{ width: size, height: size }} className="flex shrink-0 items-center justify-center rounded-full border border-line-strong bg-surface-2 text-[15px] font-medium text-silver">
       {initials}
     </div>
   );
@@ -59,7 +59,7 @@ export function Avatar({ name, size = 56 }: { name: string; size?: number }) {
 export function MockBadge() {
   if (process.env.NODE_ENV === 'production') return null;
   return (
-    <div className="pointer-events-none fixed bottom-2 left-2 z-10 num rounded border border-line-strong bg-surface-3 px-2 py-0.5 text-[10px] uppercase text-silver">
+    <div className="pointer-events-none fixed bottom-2 left-2 z-10 num rounded border border-line-strong bg-surface-3 px-2 py-0.5 text-[10px] text-silver">
       Mock data
     </div>
   );

@@ -12,7 +12,7 @@ export function DiscoveredMedia({ images: found, name }: { images: string[]; nam
   if (!images.length) return null;
   return (
     <section className="mt-12 md:mt-16" aria-labelledby="discovered-media">
-      <h2 id="discovered-media" className="text-[26px] font-medium leading-tight tracking-tight sm:text-[34px]">
+      <h2 id="discovered-media" className="section-title">
         {images.length} indexed photo{images.length === 1 ? '' : 's'} found
       </h2>
       <ul className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">

@@ -1,13 +1,15 @@
 import type { Metadata, Viewport } from 'next';
-import { Geist, Geist_Mono } from 'next/font/google';
+import { DM_Sans, IBM_Plex_Mono, Instrument_Serif } from 'next/font/google';
 import './globals.css';
 import { APP_URL, BRAND } from '@/lib/config';
 import { Header } from '@/components/Header';
 import { ConsentBar } from '@/components/Ads';
 import { AnalyticsTracker } from '@/components/AnalyticsTracker';
 
-const sans = Geist({ subsets: ['latin'], variable: '--font-geist-sans', display: 'swap' });
-const mono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono', display: 'swap' });
+/** Headlines and scores · everything you read or press · data only (dossier numbers, emails, times, prices). */
+const display = Instrument_Serif({ subsets: ['latin'], weight: '400', style: ['normal', 'italic'], variable: '--font-display', display: 'swap' });
+const sans = DM_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-sans', display: 'swap' });
+const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--font-mono', display: 'swap' });
 
 const title = `${BRAND} — See what the internet says about you`;
 const description = 'Type your email. We dig through public sources and show you what is still out there about you. Free preview, no password, about 30 seconds.';
@@ -43,7 +45,7 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: '#111217',
+  themeColor: '#0B0C0F',
   colorScheme: 'dark',
 };
 
@@ -55,7 +57,7 @@ const SCAN_FALLBACK = `if(/^\\/s\\/[^\\/]+\\/scan\\/?$/.test(location.pathname))
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${sans.variable} ${mono.variable}`}>
+    <html lang="en" suppressHydrationWarning className={`${display.variable} ${sans.variable} ${mono.variable}`}>
       <body className="bg-bg text-ink antialiased">
         {/* First, so a page view comes before anything the page itself reports */}
         <AnalyticsTracker />

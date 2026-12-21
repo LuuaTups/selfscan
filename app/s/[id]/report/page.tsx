@@ -97,7 +97,7 @@ export default async function Report({ params, searchParams }: { params: Promise
           <span className="truncate">{ent.plan ? SKU_META[ent.plan].name : 'Report unlocked'}</span>
         </p>
         <Link href="/account" className="shrink-0 whitespace-nowrap py-1.5 text-silver transition-colors hover:text-white">
-          Manage plan →
+          Manage plan
         </Link>
       </div>
 
@@ -119,8 +119,8 @@ export default async function Report({ params, searchParams }: { params: Promise
           <div className="mt-5">
             <TierScale score={score} />
           </div>
-          {scan.first_impression && <p className="mt-5 border-t border-line pt-4 text-center text-[16px] leading-snug text-silver">“{scan.first_impression}”</p>}
-          <p className="mt-4 flex items-center justify-center gap-2.5 rounded-xl border border-line bg-surface-2 px-3 py-2.5 text-[13px] leading-snug text-silver">
+          {scan.first_impression && <p className="mt-5 border-t border-line pt-4 text-center font-display text-[23px] italic leading-snug text-silver">“{scan.first_impression}”</p>}
+          <p className="mt-4 flex items-center justify-center gap-2.5 border-t border-line pt-4 text-[14px] leading-snug text-silver">
             <span className={`h-2 w-2 shrink-0 rounded-full ${ent.pausedUntil ? 'bg-warn' : 'bg-positive'}`} />
             {ent.pausedUntil ? `Plan paused until ${ent.pausedUntil.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. Your report stays open; re-scans start again after that.` : ent.alertsUntil ? 'Alerts on: we re-check every day and email you when something new appears' : 'Your report refreshes every month'}
           </p>
@@ -133,7 +133,7 @@ export default async function Report({ params, searchParams }: { params: Promise
 
       {(dr || aiEnabled()) && (
       <section className={`card mt-12 p-5 sm:p-8 ${dr ? '' : 'print:hidden'}`}>
-        <h2 className="text-[22px] font-medium tracking-tight">{aiEnabled() ? 'AI deep read' : 'Deep read'}</h2>
+        <h2 className="section-title">{aiEnabled() ? 'AI deep read' : 'Deep read'}</h2>
         {dr ? (
           <div className="mt-4 grid gap-6 md:grid-cols-3">
             {([['Recruiters', IconBriefcase, dr.recruiters], ['Dates', IconHeart, dr.dates], ['Scammers', IconAlert, dr.scammers]] as const).map(([t, Icon, v]) => (

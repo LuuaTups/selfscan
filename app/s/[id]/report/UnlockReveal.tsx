@@ -32,14 +32,14 @@ function ProgressRing({ pct, done, total }: { pct: number; done: number; total: 
   return (
     <div className="relative h-[104px] w-[104px] shrink-0" role="progressbar" aria-label="Findings removed" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
       <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" aria-hidden>
-        <circle cx="50" cy="50" r="42" fill="none" stroke="var(--color-surface-3)" strokeWidth="7" />
+        <circle cx="50" cy="50" r="42" fill="none" stroke="var(--color-surface-3)" strokeWidth="3" />
         <circle
           cx="50"
           cy="50"
           r="42"
           fill="none"
           stroke="var(--color-positive)"
-          strokeWidth="7"
+          strokeWidth="3"
           strokeLinecap="round"
           className="ring-fill"
           strokeDasharray={RING}
@@ -47,10 +47,10 @@ function ProgressRing({ pct, done, total }: { pct: number; done: number; total: 
           opacity={pct ? 1 : 0}
         />
       </svg>
-      <span className="num absolute inset-0 grid place-items-center text-[23px] font-medium tracking-tighter">
+      <span className="absolute inset-0 grid place-items-center font-display text-[34px] leading-none">
         <span>
           {pct}
-          <span className="text-[13px] text-mute">%</span>
+          <span className="text-[18px] text-mute">%</span>
         </span>
       </span>
     </div>
@@ -139,7 +139,7 @@ export function UnlockReveal({ scanId, caseId, name, isNew: fresh, groups, fixed
       <header className="card mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-4 overflow-hidden p-4 sm:p-6">
         <div className="min-w-0">
           <p className="num text-[12px] text-mute">{caseId}</p>
-          <h1 className={`display mt-1.5 rounded [overflow-wrap:anywhere] ${isEmail(name) ? 'text-[22px] sm:text-[32px]' : 'text-[28px] sm:text-[40px]'} ${isNew ? 'declassify' : ''}`}>{name}</h1>
+          <h1 className={`display mt-1.5 rounded [overflow-wrap:anywhere] ${isEmail(name) ? 'text-[29px] sm:text-[44px]' : 'text-[38px] sm:text-[54px]'} ${isNew ? 'declassify' : ''}`}>{name}</h1>
           <p className={`mt-2 inline-block rounded text-[14px] text-mute ${isNew ? 'declassify' : ''}`} style={bar(1250)}>
             {found ? `${found} result${found === 1 ? '' : 's'}, every source open` : 'No page tied to you'}{found < all.length && ` · ${all.length - found} sites to rule out`}
           </p>
@@ -153,15 +153,15 @@ export function UnlockReveal({ scanId, caseId, name, isNew: fresh, groups, fixed
           }}
           className="btn-ghost min-h-11! w-auto! shrink-0 px-3.5! text-[14px]! print:hidden"
         >
-          <IconPrint size={17} /> Print / Save PDF <span className="-ml-1 max-sm:hidden">Dossier</span>
+          <IconPrint size={17} /> Print or save as PDF
         </button>
         <div className="relative mr-2 grid place-items-center max-sm:ml-1">
           {isNew && (
-            <span className="stamp stamp-sealed absolute text-[12px]! sm:text-[15px]! text-danger-ink" aria-hidden>
+            <span className="stamp stamp-sealed absolute text-danger-ink" aria-hidden>
               Sealed
             </span>
           )}
-          <span className={`stamp stamp-open text-[12px]! sm:text-[15px]! text-positive ${isNew ? 'stamp-open-new' : ''}`}>Declassified</span>
+          <span className={`stamp stamp-open text-positive ${isNew ? 'stamp-open-new' : ''}`}>Declassified</span>
         </div>
         </div>
       </header>
@@ -172,7 +172,7 @@ export function UnlockReveal({ scanId, caseId, name, isNew: fresh, groups, fixed
             <section className="card flex gap-3 p-4 sm:p-6">
               <IconCheck size={22} className="shrink-0 text-positive" />
               <div>
-                <h2 className="text-[18px] font-medium">Nothing we could tie to you</h2>
+                <h2 className="font-display text-[25px] leading-tight">Nothing we could tie to you</h2>
                 <p className="mt-1 text-[14px] leading-relaxed text-mute">We found no public page that clearly belongs to you, so there is nothing to remove.</p>
               </div>
             </section>
@@ -182,23 +182,23 @@ export function UnlockReveal({ scanId, caseId, name, isNew: fresh, groups, fixed
               <div className="flex items-center gap-5 sm:gap-6">
                 <ProgressRing pct={pct} done={doneCount} total={all.length} />
                 <div className="min-w-0 flex-1" aria-live="polite">
-                  <p className="text-[21px] font-medium leading-tight tracking-tight">
-                    <span className={`num ${doneCount ? 'text-positive' : ''}`}>{doneCount}</span> of <span className="num">{all.length}</span> done
+                  <p className="font-display text-[28px] leading-tight">
+                    <span className={`${doneCount ? 'text-positive' : ''}`}>{doneCount}</span> of <span>{all.length}</span> done
                   </p>
                   <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[15px] text-mute">
                     {doneCount ? (
                       <>
                         <span>
-                          Score now <b className="num font-medium text-positive">~{current}</b>
+                          Score now <b className="font-medium text-positive">~{current}</b>
                         </span>
                         <span>
-                          was <span className="num">{now}</span>
+                          was <span>{now}</span>
                         </span>
                         {now > current && <span className="pill-positive">-{now - current} pts</span>}
                       </>
                     ) : (
                       <span>
-                        Score now <b className="num font-medium text-ink">{now}</b>. Tick off your first fix to bring it down.
+                        Score now <b className="font-medium text-ink">{now}</b>. Tick off your first fix to bring it down.
                       </span>
                     )}
                   </p>
@@ -213,12 +213,12 @@ export function UnlockReveal({ scanId, caseId, name, isNew: fresh, groups, fixed
           )}
 
           {win ? (
-            <section className="card border-silver/40! p-4 sm:p-6">
+            <section className="card border-line-strong! p-4 sm:p-6">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-[15px] font-medium text-silver">{doneCount ? 'Next quick win' : 'First win'}</h2>
-                <span className="num text-[12px] text-mute">~{win.fix.minutes} min</span>
+                <span className="text-[13px] text-mute">~{win.fix.minutes} min</span>
               </div>
-              <p className="mt-2.5 flex items-center gap-2.5 text-[21px] font-medium leading-snug tracking-tight">
+              <p className="mt-2.5 flex items-center gap-2.5 font-display text-[28px] leading-[1.1]">
                 <Favicon key={win.sourceDomain} domain={win.sourceDomain} size={22} /> {win.fix.action}
               </p>
               <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-[15px] leading-relaxed text-mute">
@@ -259,7 +259,7 @@ export function UnlockReveal({ scanId, caseId, name, isNew: fresh, groups, fixed
               <section className="card flex gap-3 p-4 sm:p-6">
                 <IconCheck size={22} className="shrink-0 text-positive" />
                 <div>
-                  <h2 className="text-[18px] font-medium">All {all.length} marked as done</h2>
+                  <h2 className="font-display text-[25px] leading-tight">All {all.length} marked as done</h2>
                   <p className="mt-1 text-[14px] leading-relaxed text-mute">Sites can take a few weeks to drop a listing. If one is still up after that, untick it below and repeat the steps.</p>
                 </div>
               </section>
@@ -272,16 +272,16 @@ export function UnlockReveal({ scanId, caseId, name, isNew: fresh, groups, fixed
 
       {all.length > 0 && (
       <section className="mt-12 md:mt-16">
-        <h2 className="text-[26px] font-medium leading-tight tracking-tight sm:text-[34px]">Your fix plan</h2>
+        <h2 className="section-title">Your fix plan</h2>
         <p className="mt-2 max-w-[60ch] text-[16px] leading-relaxed text-mute">
           {doneCount ? (
             <>
-              Score now <b className="num font-medium text-positive">~{current}</b> (was <span className="num">{now}</span>).
+              Score now <b className="font-medium text-positive">~{current}</b> (was <span>{now}</span>).
             </>
           ) : (
             <>Start with leaked passwords, then data-broker listings and old accounts: they weigh the most.</>
           )}{' '}
-          {best < current && <>{doneCount ? 'Finish the listings and old accounts and it drops to about' : 'Clearing the listings and old accounts alone takes you to about'} <span className="num text-silver">{best}</span>.</>}
+          {best < current && <>{doneCount ? 'Finish the listings and old accounts and it drops to about' : 'Clearing the listings and old accounts alone takes you to about'} <span className="text-silver">{best}</span>.</>}
         </p>
         <p className="mt-1.5 max-w-[68ch] text-[13px] leading-relaxed text-mute">Tick an item when you&apos;ve done it and your projected score updates. Opt-outs usually take effect within days to a few weeks.</p>
       </section>
@@ -290,8 +290,8 @@ export function UnlockReveal({ scanId, caseId, name, isNew: fresh, groups, fixed
       <div className="mt-7 grid grid-cols-1 gap-x-3 gap-y-9 md:grid-cols-2">
         {groups.map((g) => (
           <section key={g.label} className={`min-w-0 ${g.items.length > 1 ? 'md:col-span-2' : ''}`}>
-            <h3 className="mb-3 flex items-baseline gap-2 text-[17px] font-medium">
-              {g.label} <span className="num text-[13px] text-mute">{g.items.length}</span>
+            <h3 className="mb-3 flex items-baseline gap-2.5 font-display text-[28px] leading-tight">
+              {g.label} <span className="text-[20px] text-mute">{g.items.length}</span>
             </h3>
             <div className={`grid grid-cols-1 items-start gap-3 ${g.items.length > 1 ? 'md:grid-cols-2' : ''}`}>
               {g.items.map((f) => {
@@ -302,7 +302,7 @@ export function UnlockReveal({ scanId, caseId, name, isNew: fresh, groups, fixed
                       <details data-fix className="group mt-3 border-t border-line pt-1">
                         <summary className="flex min-h-11 cursor-pointer items-center gap-2 text-[14px] font-medium text-silver">
                           <span className="flex-1">{f.fix.action}</span>
-                          {done ? <span className="pill-positive"><IconCheck size={12} /> {isBreach(f) || isCoverage(f) ? 'Done' : 'Removed'}</span> : <span className="num text-[12px] font-normal text-mute">~{f.fix.minutes} min</span>}
+                          {done ? <span className="pill-positive"><IconCheck size={12} /> {isBreach(f) || isCoverage(f) ? 'Done' : 'Removed'}</span> : <span className="text-[13px] font-normal text-mute">~{f.fix.minutes} min</span>}
                           <IconChevron size={16} className="text-mute transition-transform group-open:rotate-90 print:hidden" />
                         </summary>
                         <ol className="mt-1 list-decimal space-y-1.5 pl-5 text-[14px] leading-relaxed text-mute">

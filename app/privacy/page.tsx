@@ -6,12 +6,12 @@ export const metadata = { title: 'Privacy policy' };
 
 // Starting point only — have this reviewed for your company and the countries you sell in.
 export default function Privacy() {
-  const H = ({ children }: { children: React.ReactNode }) => <h2 className="pt-5 text-[20px] font-medium tracking-tight text-ink">{children}</h2>;
+  const H = ({ children }: { children: React.ReactNode }) => <h2 className="pt-5 font-display text-[28px] leading-tight text-ink">{children}</h2>;
   return (
     <>
     <article className="mx-auto max-w-[680px] space-y-4 pt-8 text-[16px] leading-[1.7] text-mute md:pt-14">
       <Link href="/" className="inline-block py-2 text-sm hover:text-ink">← Home</Link>
-      <h1 className="display pb-2 text-[34px] sm:text-[46px]">Privacy policy</h1>
+      <h1 className="display pb-2 text-[46px] sm:text-[64px]">Privacy policy</h1>
       <p>
         {BRAND} lets you search public sources for what is tied to <b className="font-medium text-ink">your own email address</b> and see what a stranger would find. The controller is{' '}
         {COMPANY.name}

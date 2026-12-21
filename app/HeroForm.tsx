@@ -118,10 +118,10 @@ export function HeroForm({
   }
 
   return (
-    <form ref={form} onSubmit={submit} method="post" action="/api/scans" className="mx-auto mt-8 w-full max-w-xl md:mt-10" noValidate>
+    <form ref={form} onSubmit={submit} method="post" action="/api/scans" className="w-full min-w-0 max-w-[660px]" noValidate>
       {Object.entries({ ...carry, hook, ref: refCode, intent, intentParam }).map(([k, v]) => (v ? <input key={k} type="hidden" name={k} value={v} /> : null))}
       <div
-        className={`email-bar grid gap-2.5 sm:flex sm:items-center sm:gap-1.5 sm:rounded-2xl sm:border sm:bg-surface sm:p-1.5 ${error ? 'sm:border-danger-ink/60' : 'sm:border-line-strong'}`}
+        className={`email-bar grid gap-2.5 sm:flex sm:items-center sm:gap-1.5 sm:rounded-[5px] sm:border sm:p-1.5 ${error ? 'sm:border-danger-ink/60' : 'sm:border-line-strong'}`}
       >
         <label htmlFor="email" className="sr-only">Your email address</label>
         <input
@@ -146,15 +146,15 @@ export function HeroForm({
           }}
           aria-invalid={!!error}
           aria-describedby={error ? 'email-error' : undefined}
-          className="field h-[58px] min-w-0 scroll-mt-[38vh] text-[17px] font-medium outline-none! sm:h-[54px] sm:flex-1 sm:border-0 sm:bg-transparent sm:shadow-none!"
+          className="field email-field h-[58px] min-w-0 scroll-mt-[38vh] font-mono text-[16px] tracking-[-0.02em] outline-none! placeholder:font-sans placeholder:tracking-normal sm:h-[54px] sm:flex-1 sm:border-0 sm:text-[17px] sm:shadow-none!"
         />
-        <button type="submit" disabled={loading} className="btn-primary whitespace-nowrap sm:w-auto! sm:min-w-[206px] sm:shrink-0 sm:px-5!">
-          {loading ? <Spinner /> : <>{cta} <span aria-hidden>→</span></>}
+        <button type="submit" disabled={loading} className="btn-primary whitespace-nowrap sm:w-auto! sm:min-w-[190px] sm:shrink-0 sm:px-5!">
+          {loading ? <Spinner /> : cta}
         </button>
       </div>
       {error && <p id="email-error" className="mt-2.5 text-sm text-danger-ink" role="alert">{error}</p>}
-      <p className="mt-3.5 text-[12.5px] tracking-tight text-silver sm:text-[13.5px]">Free 30s scan · No card · No password</p>
-      <p className="mt-1.5 whitespace-nowrap text-[clamp(10px,3vw,12px)] leading-snug tracking-tight text-mute sm:text-[13px]">Public sources only · We never access your accounts · Drealm OÜ</p>
+      <p className="mt-3.5 text-[14px] text-silver">Free 30s scan · No card · No password</p>
+      <p className="mt-1 text-pretty text-[13px] leading-snug text-mute">Public sources only · We never access your accounts · Drealm OÜ</p>
     </form>
   );
 }

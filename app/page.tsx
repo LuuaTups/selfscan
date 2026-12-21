@@ -81,55 +81,56 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
       {getSearchProvider().isMock && <MockBadge />}
       <TrackView screen="hero" props={{ hook: adHook ?? 'discovery', intent: intentMatch?.param ?? 'default' }} />
 
-      <HeroStage>
-        <h1 className={`display ${headline.length > 56 ? 'display-hero-long max-w-[22ch]' : 'display-hero max-w-[17ch] max-sm:text-[clamp(1.875rem,9.4vw,2.6rem)]'}`}>
-          {headline}
-        </h1>
-        <p className="mt-4 max-w-[46rem] text-[16px] leading-relaxed text-mute text-pretty md:mt-6 md:text-[18px]">{sub}</p>
-        <HeroForm hook={adHook} refCode={sp.ref ?? null} intent={intentMatch?.intent} intentParam={intentMatch?.param ?? null} cta={shownIntent?.cta} initialEmail={sp.email?.slice(0, 200)} initialError={scanError} carry={{ fbclid: sp.fbclid, ttclid: sp.ttclid, vs: sp.vs }} />
+      <HeroStage
+        title={headline}
+        sub={sub}
+        form={
+          <HeroForm hook={adHook} refCode={sp.ref ?? null} intent={intentMatch?.intent} intentParam={intentMatch?.param ?? null} cta={shownIntent?.cta} initialEmail={sp.email?.slice(0, 200)} initialError={scanError} carry={{ fbclid: sp.fbclid, ttclid: sp.ttclid, vs: sp.vs }} />
+        }
+      >
         <ScanScope order={shownIntent?.scope} />
       </HeroStage>
 
-      <section className="mx-auto mt-16 max-w-[780px] md:mt-20">
-        <h2 className="display display-section mb-9 text-center md:mb-12">Page one looks clean. Look what&apos;s still buried.</h2>
+      <section className="mt-14 grid gap-x-14 gap-y-8 md:mt-24 lg:grid-cols-[1fr_1.45fr]">
+        <div>
+          <h2 className="display display-section lg:max-w-[12ch]">Page one looks clean. Look what&apos;s still buried.</h2>
+        </div>
         <SearchIntercept />
       </section>
 
-      <section className="mt-28 md:mt-40">
-        <h2 className="display display-section max-w-[14ch]">What&apos;s actually buried behind your email?</h2>
-        <dl className="mt-10 border-b border-line md:mt-14">
+      <section className="mt-28 md:mt-44">
+        <h2 className="display display-section max-w-[16ch]">What&apos;s actually buried behind your email?</h2>
+        <dl className="mt-9 border-b border-line md:mt-14">
           {BURIED.map(([name, line]) => (
-            <div key={name} className="grid gap-x-14 gap-y-2 border-t border-line py-6 md:grid-cols-[1fr_1.45fr] md:items-baseline md:py-8">
-              <dt className="text-[22px] font-medium leading-tight tracking-tight md:text-[28px]">{name}</dt>
-              <dd className="max-w-[52ch] text-[16px] leading-relaxed text-mute">{line}</dd>
+            <div key={name} className="grid gap-x-14 gap-y-2 border-t border-line py-6 md:py-8 lg:grid-cols-[1fr_1.45fr] lg:items-baseline">
+              <dt className="font-display text-[27px] leading-none md:text-[34px]">{name}</dt>
+              <dd className="max-w-[54ch] text-[16px] leading-relaxed text-mute">{line}</dd>
             </div>
           ))}
         </dl>
       </section>
 
-      <section className="mt-28 md:mt-40">
-        <h2 className="display display-section mb-10 max-w-[19ch] md:mb-14">Every buried link, photo, and record — unredacted.</h2>
+      <section className="mt-28 md:mt-44">
+        <h2 className="display display-section mb-9 max-w-[19ch] md:mb-14">Every buried link, photo and record, unredacted.</h2>
         <InsideReport />
       </section>
 
-      <section className="mt-28 md:mt-40">
-        <div className="mb-9 grid items-end gap-4 md:mb-12 lg:grid-cols-[1.45fr_1fr] lg:gap-14">
+      <section className="mt-28 md:mt-44">
+        <div className="mb-9 grid items-end gap-x-14 gap-y-4 md:mb-14 lg:grid-cols-[1.45fr_1fr]">
           <h2 className="display display-section max-w-[14ch]">Shocked by what turned up?</h2>
-          <p className="max-w-[34rem] text-[16px] leading-relaxed text-mute">Wipe the worst of it — and get pinged if anything new surfaces. Drag the handle to see the same person before and after.</p>
+          <p className="max-w-[36rem] text-[16px] leading-relaxed text-mute">Wipe the worst of it, and get an email if anything new surfaces. Drag the handle to see the same person before and after.</p>
         </div>
         <BeforeAfter />
       </section>
 
-      <section className="mt-28 md:mt-40">
-        <div className="grid items-end gap-4 lg:grid-cols-[1.45fr_1fr] lg:gap-14">
-          <h2 className="display display-section max-w-[17ch]">A deep dig that keeps its own file short.</h2>
-          <p className="max-w-[34rem] text-[16px] leading-relaxed text-mute">We read what anyone can open, show it to you, and delete free scans after {DATA_RETENTION_DAYS} days.</p>
-        </div>
-        <div className="mt-12 grid gap-x-10 gap-y-12 md:mt-16 md:grid-cols-3">
+      <section className="mt-28 md:mt-44">
+        <h2 className="display display-section max-w-[18ch]">A deep dig that keeps its own file short.</h2>
+        <p className="mt-4 max-w-[36rem] text-[16px] leading-relaxed text-mute">We read what anyone can open, show it to you, and delete free scans after {DATA_RETENTION_DAYS} days.</p>
+        <div className="mt-9 border-b border-line md:mt-14">
           {LABEL.map((l) => (
-            <div key={l.title} className="hairline-t pt-5">
-              <h3 className="text-[20px] font-medium leading-tight tracking-tight">{l.title}</h3>
-              <ul className="mt-5 max-w-[34ch] space-y-3 text-[15px] leading-snug text-mute">
+            <div key={l.title} className="grid gap-x-14 gap-y-4 border-t border-line py-7 md:py-9 lg:grid-cols-[1fr_1.45fr]">
+              <h3 className="font-display text-[27px] leading-none md:text-[34px]">{l.title}</h3>
+              <ul className="grid gap-x-10 gap-y-3 text-[15px] leading-snug text-mute sm:grid-cols-2">
                 {l.items.map((item) => (
                   <li key={item}>{item}</li>
                 ))}
@@ -137,8 +138,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
             </div>
           ))}
         </div>
-        <div className="hairline-t mt-14 pt-10 md:mt-20 md:pt-14">
-          <a href="#email" className="btn-primary mx-auto max-w-[340px]">See what&apos;s buried</a>
+        <div className="mt-10 grid gap-x-14 md:mt-14 lg:grid-cols-[1fr_1.45fr]">
+          <a href="#email" className="btn-primary sm:max-w-[320px] lg:col-start-2">See what&apos;s buried</a>
         </div>
       </section>
       <Footer />

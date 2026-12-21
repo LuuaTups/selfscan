@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from 'react';
 import { loadStripe } from '@stripe/stripe-js';
 import { track } from '@/components/track';
 import { Spinner } from '@/components/ui';
-import { IconEye, IconTrash } from '@/components/icons';
 
 type Kind = 'deep_read' | 'removal';
 
@@ -140,14 +139,12 @@ export function PostPurchaseOffers(p: OffersProps) {
   const offer =
     open === 'deep_read'
       ? {
-          Icon: IconEye,
           title: 'You saw what was found. Want to know what it means?',
           body: 'An AI deep read of your results: how a recruiter, a date and a scammer would read them, with one concrete fix for each.',
           cta: `Add AI deep read · ${p.deepReadPrice}`,
           price: p.deepReadPrice,
         }
       : {
-          Icon: IconTrash,
           title: 'We file the takedowns for you.',
           body: `We send the opt-out request for ${p.brokers === 1 ? 'the data-broker listing' : `each of the ${p.brokers} data-broker listings`} in this report, so you don’t have to. Sites usually act within days to a few weeks; we can’t promise that every one does.`,
           cta: `File my takedowns · ${p.removalPrice}`,
@@ -162,15 +159,14 @@ export function PostPurchaseOffers(p: OffersProps) {
         role="dialog"
         aria-modal
         aria-labelledby="offer-title"
-        className="animate-sheet safe-bottom max-h-dvh w-full max-w-md overflow-y-auto rounded-t-3xl border border-b-0 border-line-strong bg-surface-2 px-5 pt-6 shadow-[0_-30px_90px_rgba(0,0,0,.8)] outline-none! sm:rounded-b-3xl sm:border-b"
+        className="animate-sheet safe-bottom max-h-dvh w-full max-w-md overflow-y-auto border-t border-line-strong bg-surface px-5 pt-7 outline-none! sm:rounded-3xl sm:border sm:px-7"
       >
-        <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-line-strong bg-surface-3 text-silver"><offer.Icon size={22} /></span>
-        <h2 id="offer-title" className="mt-4 text-[24px] font-medium leading-tight tracking-tight text-balance">{offer.title}</h2>
-        <p className="mt-2 text-mute">{offer.body}</p>
+        <h2 id="offer-title" className="font-display text-[33px] leading-[1.05] text-balance">{offer.title}</h2>
+        <p className="mt-3 text-[16px] leading-relaxed text-mute">{offer.body}</p>
         <button type="button" onClick={accept} disabled={busy} className="btn-primary mt-5">
           {busy ? <Spinner /> : offer.cta}
         </button>
-        <p className="mt-2.5 text-center text-[13px] leading-snug text-silver">Optional. One-time {offer.price}, charged to the card you just used. Nothing renews.</p>
+        <p className="mt-2.5 text-[13px] leading-snug text-silver">Optional. One-time {offer.price}, charged to the card you just used. Nothing renews.</p>
         {error && <p className="mt-2 text-center text-sm text-danger-ink" role="alert">{error}</p>}
         <button type="button" onClick={dismiss} disabled={busy} className="mb-1 mt-1 min-h-11 w-full py-3 text-sm text-mute underline underline-offset-2 disabled:opacity-50">
           No thanks
@@ -205,7 +201,7 @@ export function BuyDeepRead({ scanId, price }: { scanId: string; price: string }
       >
         {busy ? <Spinner /> : `Unlock deep read · ${price}`}
       </button>
-      <p className="mt-2.5 text-center text-[13px] leading-snug text-silver">One-time, charged to your saved card. Nothing renews.</p>
+      <p className="mt-2.5 text-[13px] leading-snug text-silver">One-time, charged to your saved card. Nothing renews.</p>
       {error && <p className="mt-1 text-center text-sm text-danger-ink" role="alert">{error}</p>}
     </>
   );

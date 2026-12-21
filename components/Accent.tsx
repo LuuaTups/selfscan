@@ -34,7 +34,7 @@ const PHRASES = [
   'finds.',
 ];
 
-/** Sets one phrase of a headline in the serif italic. A headline without a known phrase stays plain. */
+/** Sets one phrase of a headline in the italic. A headline without a known phrase stays plain. */
 export function Accent({ children: text }: { children: string }) {
   const lower = text.toLowerCase();
   const phrase = PHRASES.find((p) => lower.includes(p));
@@ -45,7 +45,7 @@ export function Accent({ children: text }: { children: string }) {
   return (
     <>
       {text.slice(0, at)}
-      <em className="font-serif-accent">{text.slice(at, end)}</em>
+      <em className="italic">{text.slice(at, end)}</em>
       {text.slice(end)}
     </>
   );

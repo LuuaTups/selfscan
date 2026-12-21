@@ -135,12 +135,12 @@ export function ExitIntent({ scanId, expiresAt }: { scanId: string; expiresAt: s
         role="dialog"
         aria-modal
         aria-labelledby="exit-title"
-        className="animate-sheet safe-bottom max-h-dvh w-full max-w-md overflow-y-auto rounded-t-3xl border border-b-0 border-line-strong bg-surface-2 px-5 pt-6 sm:rounded-b-3xl sm:border-b"
+        className="animate-sheet safe-bottom max-h-dvh w-full max-w-md overflow-y-auto border-t border-line-strong bg-surface px-5 pt-7 sm:rounded-3xl sm:border sm:px-7"
       >
-        <h2 id="exit-title" className="text-[24px] font-medium leading-tight tracking-tight text-balance">
+        <h2 id="exit-title" className="font-display text-[33px] leading-[1.05] text-balance">
           {expired ? 'Wait — your report is still open' : `Wait — your report is still open for ${REPORT_TTL_HOURS}h`}
         </h2>
-        <ExpiryCountdown expiresAt={expiresAt} className="mt-4" />
+        <ExpiryCountdown expiresAt={expiresAt} className="mt-5" />
         <button
           ref={primary}
           type="button"
@@ -148,7 +148,7 @@ export function ExitIntent({ scanId, expiresAt }: { scanId: string; expiresAt: s
             setOpen(false);
             openCheckout({ from: 'exit_intent' });
           }}
-          className="btn-primary btn-danger mt-4"
+          className="btn-primary btn-danger mt-5"
         >
           Unlock my report
         </button>

@@ -19,7 +19,7 @@ export default async function Pick({ params }: { params: Promise<{ id: string }>
   return (
     <div className="mx-auto max-w-[860px] pb-10">
       <TrackView screen="pick" scanId={id} props={{ candidates: candidates.length }} />
-      <h1 className="display mt-7 text-[32px] sm:text-[44px] md:mt-12">{isEmail(scan.name) ? 'Which one is you?' : `Which ${scan.name} are you?`}</h1>
+      <h1 className="display mt-7 text-[42px] sm:text-[60px] md:mt-12">{isEmail(scan.name) ? 'Which one is you?' : `Which ${scan.name} are you?`}</h1>
       <p className="mt-3 text-[16px] leading-relaxed text-mute">{isEmail(scan.name) ? `Your email leads to ${candidates.length} possible people.` : `We found ${candidates.length} people with this name.`} Tap yours so your results only include you.</p>
       <Picker scanId={id} candidates={candidates} counts={counts} initial={scan.chosen_candidate_id} />
     </div>

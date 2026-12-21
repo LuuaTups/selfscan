@@ -78,6 +78,7 @@ export default async function Results({ params, searchParams }: { params: Promis
 
   const flags = getFlags(visitorId, sp.ff);
   const expiry = new Date(scan.expires_at ?? expiresAt(scan.created_at)).toISOString();
+  const openedOn = new Date(scan.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const canPay = paymentsAllowed() && stripeConfigured();
 
   return (
@@ -91,53 +92,49 @@ export default async function Results({ params, searchParams }: { params: Promis
       <ExitIntent scanId={id} expiresAt={expiry} />
 
       <div>
-        <div className="flex min-h-8 items-center justify-between gap-2 pt-2.5 md:pt-8">
-          <p className="num min-w-0 truncate text-[12px] text-mute">
-            <span className="max-sm:hidden">{caseId} · </span>
-            <span className="text-silver">{scan.name}</span>
+        <div className="flex min-h-8 items-center justify-between gap-4 border-b border-line pb-2.5 pt-3 md:pt-8">
+          <p className="num min-w-0 truncate text-[12.5px] text-mute">
+            {caseId}<span className="max-sm:hidden"> · opened {openedOn}</span> · <span className="text-silver">{scan.name}</span>
           </p>
           {candidates.length > 1 && (
-            <Link href={`/s/${id}/pick`} className="shrink-0 whitespace-nowrap py-1.5 pl-2 text-[12px] text-mute underline underline-offset-2 hover:text-ink">
+            <Link href={`/s/${id}/pick`} className="shrink-0 whitespace-nowrap py-1.5 pl-2 text-[13px] text-mute underline underline-offset-2 hover:text-ink">
               Switch profile
             </Link>
           )}
         </div>
 
         {ent.mismatchRefund && (
-          <div className="mt-3 flex gap-3 rounded-2xl border border-warn/50 bg-warn/10 p-4 text-sm leading-relaxed">
+          <div className="flex gap-3 border-b border-line py-4 text-[14px] leading-relaxed text-silver">
             <IconAlert size={18} className="mt-0.5 shrink-0 text-warn-ink" />
             <span>Your earlier payment was refunded in full because the name on the card was different. That no longer matters: any card or wallet unlocks this report.</span>
           </div>
         )}
 
-        <header className="pt-3 md:pt-6">
-          <p className={`flex items-center gap-2.5 text-[12px] font-semibold uppercase leading-none tracking-[0.1em] ${INK[badge.tone === 'danger' ? 'danger' : 'warn']}`}>
-            <span className="h-2 w-2 bg-current" aria-hidden /> {badge.label}
-          </p>
-          {/* Real counts of this scan, before a word of copy */}
-          <ul className="figures mt-4 md:mt-5" style={{ ['--cols' as string]: figures.length }}>
-            <li>
-              <ScoreFigure score={score} />
-            </li>
-            {figures.map((x) => (
-              <li key={x.label}>
-                <span className={`figure ${INK[x.tone]}`}>{x.n}{x.plus && '+'}</span>
-                <span className="figure-label">{x.label}</span>
-              </li>
-            ))}
-          </ul>
-          <ScoreSimulator plan={plan} className="border-b border-line-strong py-5 md:py-7" />
-          <div className="mt-6 grid gap-x-16 gap-y-5 md:mt-9 lg:grid-cols-[1.25fr_1fr] lg:items-end">
+        <header className="pt-8 md:pt-14">
+          <div className="grid gap-x-16 gap-y-7 lg:grid-cols-[1.25fr_1fr] lg:items-end">
+            <ScoreFigure score={score} status={<span className={INK[badge.tone === 'danger' ? 'danger' : 'warn']}>{badge.label}.</span>} />
+            {/* Real counts of this scan, before a word of copy */}
+            <ul className="border-b border-line">
+              {figures.map((x) => (
+                <li key={x.label} className="ledger-row">
+                  <span className="text-[16px] leading-snug text-silver first-letter:uppercase sm:text-[17px]">{x.label}</span>
+                  <span className={`numeral text-[34px] sm:text-[42px] ${INK[x.tone]}`}>{x.n}{x.plus && '+'}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <ScoreSimulator plan={plan} wide className="mt-7 border-y border-line py-7 md:mt-10 md:py-8" />
+          <div className="mt-8 grid gap-x-16 gap-y-6 md:mt-12 lg:grid-cols-[1.25fr_1fr] lg:items-end">
             <div>
-              <h1 className="text-[28px] font-semibold leading-[1.08] tracking-[-.035em] sm:text-[40px] lg:text-[46px]">{top.title}</h1>
-              <p className="mt-3 max-w-[54ch] text-[15px] leading-snug text-mute sm:text-[17px]">{top.line}</p>
+              <h1 className="display text-[40px] sm:text-[54px] lg:text-[64px]">{top.title}</h1>
+              <p className="mt-4 max-w-[54ch] text-[16px] leading-[1.5] text-mute sm:text-[17px]">{top.line}</p>
             </div>
             <div>
               <HeroUnlock scanId={id} label="Unlock full report" />
-              <p className="mt-2 text-center text-[12px] leading-snug text-mute">{breakdown(t)}</p>
+              <p className="mt-1.5 text-[13px] leading-snug text-mute">{breakdown(t)}</p>
               {t.sure < THRESHOLDS.refundBelowFindings && (
-                <p className="mt-3 rounded-xl border border-positive/30 bg-positive/[.08] px-3 py-2.5 text-[14px] leading-snug text-silver">
-                  <b className="font-medium text-positive-ink">Fewer than {THRESHOLDS.refundBelowFindings} confirmed findings in your full report? Refunded automatically.</b> You keep the report. There is a {REFUND_DAYS}-day 1-tap refund as well.
+                <p className="mt-4 border-t border-line pt-4 text-[14px] leading-relaxed text-mute">
+                  <span className="text-ink">Fewer than {THRESHOLDS.refundBelowFindings} confirmed findings in your full report? Refunded automatically.</span> You keep the report. There is a {REFUND_DAYS}-day 1-tap refund as well.
                 </p>
               )}
             </div>
@@ -147,19 +144,19 @@ export default async function Results({ params, searchParams }: { params: Promis
 
       <BlurredMediaPreview scanId={id} images={images} className="mt-14 md:mt-24" />
 
-      <section aria-label="What is exposed" className="mt-12 grid grid-cols-1 md:mt-20">
+      <section aria-label="What is exposed" className="mt-14 border-b border-line md:mt-24">
         <StakeCards scanId={id} items={stakeCards(findings, order, why, teaser.hidden?.id)} />
         {(images.length === 0 || low) && <ArchiveSweep scanId={id} />}
       </section>
 
       {/* What the lock is on: a real count, with what it is made of next to it */}
       {teaser.compiledCount > 0 && (
-        <div className="mt-14 border-t border-line-strong pt-5 md:mt-24 md:pt-7">
-          <p className="flex flex-wrap items-end gap-x-3 gap-y-2">
-            <span className="figure text-ink">{teaser.compiledCount}</span>
-            <span className="text-[20px] font-medium leading-none tracking-tight text-silver md:text-[26px]">{teaser.compiledCount === 1 ? 'record' : 'records'} compiled</span>
+        <div className="mt-16 md:mt-28">
+          <p className="flex items-end gap-x-4">
+            <span className="numeral text-[104px] sm:text-[148px]">{teaser.compiledCount}</span>
+            <span className="font-display text-[29px] leading-none text-silver sm:text-[40px]">{teaser.compiledCount === 1 ? 'record' : 'records'} compiled</span>
           </p>
-          <p className="mt-3 text-[13px] leading-snug text-mute">{breakdown(t)}</p>
+          <p className="mt-5 text-[14px] leading-snug text-mute">{breakdown(t)}</p>
         </div>
       )}
 
@@ -174,7 +171,7 @@ export default async function Results({ params, searchParams }: { params: Promis
             order={order}
             lead={lead}
             title={focus ? FOCUS[focus].dossier : (concern?.dossier ?? 'Publicly indexed right now')}
-            sub={`${total} result${total === 1 ? '' : 's'}, sealed. Tap any card to unlock it.`}
+            sub={`${total} result${total === 1 ? '' : 's'}, sealed. Tap any row to unlock it.`}
           />
         </div>
       )}
@@ -191,7 +188,7 @@ export default async function Results({ params, searchParams }: { params: Promis
           <ul className="mt-6 grid md:grid-cols-2 md:gap-x-14">
             {clues.map((c) => (
               <li key={c.fact} className="border-t border-line py-5">
-                <p className="text-[17px] font-medium leading-snug tracking-tight [overflow-wrap:anywhere]">{c.fact}</p>
+                <p className="font-display text-[24px] leading-tight [overflow-wrap:anywhere]">{c.fact}</p>
                 <p className="mt-1.5 text-[14px] leading-relaxed text-mute">{c.why}</p>
               </li>
             ))}
@@ -226,7 +223,7 @@ export default async function Results({ params, searchParams }: { params: Promis
         />
       </div>
 
-      <section className="hairline-t mt-14 grid gap-x-16 gap-y-5 pt-9 md:mt-20 md:pt-12 lg:grid-cols-[1fr_1.6fr]">
+      <section className="hairline-t mt-14 grid gap-x-16 gap-y-5 pt-9 md:mt-20 md:pt-12 lg:grid-cols-[1fr_2fr]">
         <h2 className="section-title">Before you decide</h2>
         <Faq
           items={[

@@ -27,6 +27,8 @@ export default async function Account() {
       )
     : [];
 
+  const who = [user?.name, user?.email].filter(Boolean).join(' · ');
+
   // Same rule as /api/account/refund.
   const refundable = (p: (typeof purchases)[number]) => p.kind === 'checkout' && !p.refunded_at && Date.now() - new Date(p.created_at).getTime() < REFUND_DAYS * 864e5;
 
@@ -34,9 +36,9 @@ export default async function Account() {
     <>
     <div className="mx-auto max-w-[680px] pt-8 md:pt-14">
       <Link href="/" className="py-2 text-sm text-mute hover:text-ink">← Home</Link>
-      <h1 className="display mt-4 text-[34px] sm:text-[46px]">Your account</h1>
+      <h1 className="display mt-5 text-[46px] sm:text-[64px]">Your account</h1>
       {user ? (
-        <p className="mt-2 text-mute">{user.name} · {user.email}</p>
+        who && <p className="mt-3 text-mute [overflow-wrap:anywhere]">{who}</p>
       ) : (
         <>
           <p className="mt-2 text-mute">You&apos;re not signed in on this browser.</p>
@@ -46,9 +48,9 @@ export default async function Account() {
       )}
 
       {subs.length > 0 && (
-        <section className="mt-8">
-          <h2 className="text-[18px] font-medium tracking-tight">Subscriptions</h2>
-          <div className="mt-3 space-y-3">
+        <section className="mt-12">
+          <h2 className="font-display text-[30px] leading-tight">Subscriptions</h2>
+          <div className="mt-3 border-b border-line">
             {subs.map((s) => {
               const end = day(s.cancel_at ?? s.current_period_end);
               const active = ['active', 'trialing', 'past_due'].includes(s.status);
@@ -57,15 +59,15 @@ export default async function Account() {
               return (
                 <div
                   key={s.stripe_subscription_id}
-                  className={`rounded-2xl border p-4 shadow-[inset_0_1px_0_rgba(255,255,255,.04)] transition-colors sm:p-5 ${active ? 'border-vault-border bg-vault' : 'border-line bg-surface'}`}
+                  className="border-t border-line py-5"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <p className={`text-[16px] font-medium leading-snug ${active ? '' : 'text-mute'}`}>{SKU_META[s.sku]?.name ?? s.sku}</p>
+                    <p className={`text-[17px] font-medium leading-snug ${active ? '' : 'text-mute'}`}>{SKU_META[s.sku]?.name ?? s.sku}</p>
                     <span className={`mt-0.5 shrink-0 ${!active ? 'pill-muted' : cancelling || paused || s.status === 'past_due' ? 'pill-warn' : 'pill-positive'}`}>
                       {!active ? 'Ended' : cancelling ? `Cancels ${end}` : s.status === 'past_due' ? 'Payment due' : paused ? 'Paused' : 'Active'}
                     </span>
                   </div>
-                  <p className="mt-1.5 text-sm leading-relaxed text-mute">
+                  <p className="mt-1.5 text-[15px] leading-relaxed text-mute">
                     {!active
                       ? 'No further charges.'
                       : cancelling
@@ -105,13 +107,13 @@ export default async function Account() {
       )}
 
       {purchases.length > 0 && (
-        <section className="mt-8">
-          <h2 className="text-[18px] font-medium tracking-tight">Purchases</h2>
-          <div className="mt-3 space-y-2">
+        <section className="mt-12">
+          <h2 className="font-display text-[30px] leading-tight">Purchases</h2>
+          <div className="mt-3 border-b border-line">
             {purchases.map((p) => {
               const items: Sku[] = typeof p.items === 'string' ? JSON.parse(p.items) : p.items;
               return (
-                <div key={p.id} className="card p-4 text-[14px] transition-colors hover:border-line-strong">
+                <div key={p.id} className="border-t border-line py-4 text-[15px]">
                 <div className="flex items-center justify-between gap-3">
                   <span>
                     {items.map((i) => SKU_META[i]?.name ?? i).join(' + ')}

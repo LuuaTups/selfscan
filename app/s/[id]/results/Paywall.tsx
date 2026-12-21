@@ -6,7 +6,7 @@ import { loadStripe, type StripeElementsOptions } from '@stripe/stripe-js';
 import { Elements, ExpressCheckoutElement, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
 import { track } from '@/components/track';
 import { Spinner } from '@/components/ui';
-import { IconCheck, IconLock, IconShield } from '@/components/icons';
+import { IconCheck, IconLock } from '@/components/icons';
 import { planCode, trackBehavior, trackBehaviorOnce } from '@/lib/analytics-client';
 import { BRAND, DAILY_PRICE, FIRST50, PRICES, YEARLY, YEARLY_PRICE, money } from '@/lib/config';
 import { INTRO_PRICE_LINE, PRICE_LINE, WITHDRAWAL_WAIVER, renewalDate, renewalTerms } from '@/lib/consent';
@@ -243,30 +243,34 @@ export function PaywallController(p: PaywallProps) {
   );
 }
 
-/** Stripe's fields on the slate payment panel (--color-vault, --color-trust). Errors are amber: crimson is the pay button. 16px text: iOS zooms into anything smaller. */
+/** Stripe's fields on the checkout sheet: the same surface, rules and type as our own fields. Errors are ochre: crimson is the pay button. 16px text: iOS zooms into anything smaller. */
 const APPEARANCE: StripeElementsOptions['appearance'] = {
   theme: 'night',
   variables: {
-    colorPrimary: '#38BDF8',
-    colorBackground: '#1E2332',
-    colorText: '#F3F6F9',
-    colorTextSecondary: '#A3AEBB',
-    colorTextPlaceholder: '#8E98A4',
-    colorDanger: '#FBBF24',
-    borderRadius: '6px',
-    fontFamily: 'system-ui, sans-serif',
+    colorPrimary: '#ECEEF2',
+    colorBackground: '#12141A',
+    colorText: '#ECEEF2',
+    colorTextSecondary: '#8B92A0',
+    colorTextPlaceholder: '#8B92A0',
+    colorDanger: '#D6A251',
+    borderRadius: '3px',
+    fontFamily: '"DM Sans", system-ui, sans-serif',
     fontSizeBase: '16px',
   },
   rules: {
-    '.Input': { border: '1px solid rgba(148, 163, 184, 0.26)', boxShadow: 'none' },
-    '.Input:focus': { borderColor: '#38BDF8', boxShadow: '0 0 0 3px rgba(56, 189, 248, 0.14)' },
-    '.Tab': { border: '1px solid rgba(148, 163, 184, 0.26)', boxShadow: 'none' },
-    '.Label': { color: '#A3AEBB', fontSize: '13px' },
-    '.Tab--selected, .Tab--selected:hover, .Tab--selected:focus': { backgroundColor: '#232A3C', borderColor: '#38BDF8', color: '#F3F6F9', boxShadow: 'none' },
-    '.TabLabel--selected': { color: '#F3F6F9' },
-    '.TabIcon--selected': { fill: '#F3F6F9' },
+    '.Input': { border: '1px solid rgba(236, 238, 242, 0.18)', boxShadow: 'none' },
+    '.Input:focus': { borderColor: 'rgba(236, 238, 242, 0.5)', boxShadow: '0 0 0 3px rgba(236, 238, 242, 0.07)' },
+    '.Tab': { border: '1px solid rgba(236, 238, 242, 0.18)', boxShadow: 'none' },
+    '.Label': { color: '#8B92A0', fontSize: '14px' },
+    '.Tab--selected, .Tab--selected:hover, .Tab--selected:focus': { backgroundColor: '#171A22', borderColor: 'rgba(236, 238, 242, 0.5)', color: '#ECEEF2', boxShadow: 'none' },
+    '.TabLabel--selected': { color: '#ECEEF2' },
+    '.TabIcon--selected': { fill: '#ECEEF2' },
   },
 };
+
+/** DM Sans inside Stripe's frame, which can't see the page's own fonts. Served by us (next.config.ts lets the frame read it), so no font service learns who is paying. Stripe only takes https, so a local http page falls back to the system font. */
+const STRIPE_FONTS: StripeElementsOptions['fonts'] =
+  typeof window === 'undefined' || window.location.protocol !== 'https:' ? [] : [{ family: 'DM Sans', src: `url(${window.location.origin}/fonts/dm-sans-latin.woff2)`, weight: '400 700', display: 'swap' }];
 
 function InlineCheckout(
   p: PaywallProps & {
@@ -298,6 +302,7 @@ function InlineCheckout(
       currency: YEARLY.currency,
       allowedPaymentMethodTypes: ['card'], // same as the subscription (lib/checkout.ts). Apple Pay and Google Pay are cards; Link is not offered.
       appearance: APPEARANCE,
+      fonts: STRIPE_FONTS,
     }),
     [p.intro],
   );
@@ -325,70 +330,68 @@ function InlineCheckout(
   ];
 
   return (
-    <section ref={p.ref} id={CHECKOUT_ID} aria-labelledby="unlock-title" className="checkout unlock-card scroll-mt-[64px] overflow-clip rounded-3xl">
-      <div className="grid grid-cols-1 lg:grid-cols-2">
+    <section ref={p.ref} id={CHECKOUT_ID} aria-labelledby="unlock-title" className="scroll-mt-[64px] border-t border-line-strong pt-9 md:pt-14">
+      <div className="grid grid-cols-1 gap-x-16 gap-y-9 lg:grid-cols-2">
         <div className="min-w-0">
           {/* Desktop: the price stays next to the pay button while the longer card form scrolls. */}
-          <div className="p-4 sm:p-6 lg:sticky lg:top-14">
+          <div className="lg:sticky lg:top-20">
             {/* 1. Headline */}
-            <h2 id="unlock-title" className="text-[27px] font-semibold leading-[1.1] tracking-tight text-balance sm:text-[36px]">{headline}</h2>
+            <h2 id="unlock-title" className="display text-[42px] sm:text-[56px]">{headline}</h2>
             {p.low && (
-              <p className="mt-2 max-w-[52ch] text-[15px] leading-snug text-mute">A second, deeper search starts as soon as you pay: Wayback Machine copies, old forums and pastes, image hosts and public records. Your report opens with everything it finds{p.total > 0 && ', plus what the first pass found'}.</p>
+              <p className="mt-4 max-w-[52ch] text-[15px] leading-relaxed text-mute">A second, deeper search starts as soon as you pay: Wayback Machine copies, old forums and pastes, image hosts and public records. Your report opens with everything it finds{p.total > 0 && ', plus what the first pass found'}.</p>
             )}
-            <p className="mt-2 text-[14px] font-medium leading-snug text-silver empty:hidden" aria-live="polite">{starting}</p>
+            <p className="mt-3 text-[15px] leading-snug text-silver empty:hidden" aria-live="polite">{starting}</p>
 
             {/* 2. Score, and where the removals take it. With a plan the simulator's first number is the score, so it is shown once. */}
-            <div className="mt-5 border-y border-line py-4">
+            <div className="mt-7 border-t border-line py-7">
               {p.plan ? (
                 <ScoreSimulator plan={p.plan} nowLabel="Your score today" />
               ) : (
                 <p>
-                  <span className={`num text-[52px] font-semibold leading-none tracking-tighter ${SCORE_INK[severity(p.score)]}`}>{p.score}</span>
-                  <span className="text-[18px] font-medium text-mute">/100</span>
-                  <span className="mt-2 block text-[13px] leading-snug text-mute">Your score today</span>
+                  <span className={`numeral text-[92px] sm:text-[128px] ${p.score >= 60 ? 'text-danger' : SCORE_INK[severity(p.score)]}`}>{p.score}</span>
+                  <span className="ml-2 font-display text-[30px] leading-none text-mute">/100</span>
+                  <span className="mt-4 block text-[14px] leading-snug text-mute">Your score today</span>
                 </p>
               )}
             </div>
 
             {/* 3. Price */}
-            <p className="mt-5 flex items-baseline gap-2">
-              <span className="num text-[46px] font-semibold leading-none tracking-tighter text-ink sm:text-[52px]">{p.intro ? INTRO_PRICE : PRICE}</span>
-              <span className="text-[17px] font-medium text-silver">{p.intro ? 'first year' : '/ year'}</span>
+            <p className="flex items-baseline gap-2.5 border-t border-line pt-6">
+              <span className="num text-[44px] leading-none tracking-[-0.06em] text-ink sm:text-[52px]">{p.intro ? INTRO_PRICE : PRICE}</span>
+              <span className="text-[17px] text-silver">{p.intro ? 'first year' : '/ year'}</span>
             </p>
             <p className="mt-2 text-[14px] leading-snug text-mute">{p.intro ? `Then ${YEARLY_PRICE}, until you cancel` : `${DAILY_PRICE} a day`}</p>
-            <ExpiryCountdown expiresAt={p.expiresAt} className="mt-4" />
+            <ExpiryCountdown expiresAt={p.expiresAt} className="mt-6" />
 
             {/* 4. What opens */}
-            <ul className="mt-5 grid gap-2.5 text-[15px] leading-snug text-ink">
+            <ul className="mt-6 grid gap-3 text-[16px] leading-snug text-ink">
               {checklist.map((v) => (
                 <li key={v} className="flex gap-2.5">
-                  <IconCheck size={17} className="mt-px shrink-0 text-positive-ink" /> <span className="min-w-0">{v}</span>
+                  <IconCheck size={17} className="mt-[3px] shrink-0 text-positive-ink" /> <span className="min-w-0">{v}</span>
                 </li>
               ))}
             </ul>
 
             {/* 5. Guarantee. Both halves are real: app/api/account/refund (self-serve) and lib/checkout.ts → grant (automatic). */}
-            <p className="mt-5 flex gap-2 rounded-xl border border-positive/30 bg-positive/[.08] px-3 py-2.5 text-[13px] leading-snug text-silver">
-              <IconShield size={16} className="mt-px shrink-0 text-positive-ink" />
-              <span className="min-w-0">
-                <b className="font-medium text-positive-ink">{p.refundDays}-day 1-tap refund.</b> Fewer than {p.autoRefundBelow} confirmed findings in your complete report? Refunded automatically, and you keep it.
-                {p.confirmed < p.autoRefundBelow && (p.total > p.confirmed || p.directories > 0) && ' Matches on a similar name or username, and sites to rule out, don’t count.'}
-              </span>
+            <p className="mt-7 border-t border-line pt-5 text-[15px] leading-relaxed text-mute">
+              <span className="font-display text-[23px] leading-tight text-ink">{p.refundDays}-day 1-tap refund.</span> Fewer than {p.autoRefundBelow} confirmed findings in your complete report? Refunded automatically, and you keep it.
+              {p.confirmed < p.autoRefundBelow && (p.total > p.confirmed || p.directories > 0) && ' Matches on a similar name or username, and sites to rule out, don’t count.'}
             </p>
 
             {/* 6. Trust row. Apple Pay is swapped out once we know this browser doesn't offer it. */}
-            <p className="mt-4 text-center text-[13px] font-medium leading-snug text-silver">{['Stripe', WALLET_LABEL[wallet ?? 'apple'], 'Cancel in one tap'].join(' · ')}</p>
+            <p className="mt-5 border-t border-line pt-4 text-[14px] leading-snug text-silver">{['Stripe', WALLET_LABEL[wallet ?? 'apple'], 'Cancel in one tap'].join(' · ')}</p>
           </div>
         </div>
 
-        <div className="min-w-0 p-3 pt-0 sm:p-6 sm:pt-0 lg:pl-0 lg:pt-6">
-          <div className="vault p-3.5 pt-4 sm:p-5">
+        <div className="min-w-0">
+          {/* The one raised surface. Everything in it is a row between hairlines. */}
+          <div className="sheet px-5 pb-6 sm:px-7">
           <div id={FORM_ID} className="scroll-mt-[64px]">
           {p.offer && p.canPay && <FirstYearOffer offer={p.offer} applied={p.intro} expiresAt={p.expiresAt} onApply={p.onApply} />}
           {!p.canPay ? (
-            <p className="rounded-xl border border-warn/50 bg-warn/10 p-3 text-sm text-warn-ink">{p.payBlockedReason}</p>
+            <p className="pt-5 text-[15px] leading-relaxed text-warn-ink">{p.payBlockedReason}</p>
           ) : !stripePromise ? (
-            <p className="rounded-xl border border-warn/50 bg-warn/10 p-3 text-sm text-warn-ink">Stripe publishable key missing (NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY).</p>
+            <p className="pt-5 text-[15px] leading-relaxed text-warn-ink">Stripe publishable key missing (NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY).</p>
           ) : p.ready ? (
             <Elements stripe={stripePromise} options={options}>
               <Checkout
@@ -411,8 +414,8 @@ function InlineCheckout(
           )}
           </div>
 
-          {p.unlocksThisWeek != null && <p className="mt-4 text-center text-[13px] text-silver">{p.unlocksThisWeek.toLocaleString('en-US')} people unlocked their report this week</p>}
-          <p className="mt-4 text-center text-[12px] leading-snug text-mute">Encrypted by Stripe · public sources only · your search is deleted after 30 days · cancel anytime from your account page</p>
+          {p.unlocksThisWeek != null && <p className="mt-5 border-t border-line pt-4 text-[13px] text-silver">{p.unlocksThisWeek.toLocaleString('en-US')} people unlocked their report this week</p>}
+          <p className="mt-4 border-t border-line pt-4 text-[13px] leading-relaxed text-mute">Encrypted by Stripe · public sources only · your search is deleted after 30 days · cancel anytime from your account page</p>
           </div>
         </div>
       </div>
@@ -439,9 +442,9 @@ function FirstYearOffer({ offer, applied, expiresAt, onApply }: { offer: Offer; 
   // The hours really left on this scan, never a fixed number. Nothing about expiry once that has passed.
   const expiry = left ? ` — report expires in ${Math.ceil(left / 3_600_000)}h.` : '.';
   return (
-    <section aria-label="First-year offer" className="mb-3 rounded-xl border border-positive/40 bg-positive/[.08] p-3" aria-live="polite">
-      <p className="text-[17px] font-semibold leading-snug text-ink">{offer === 'last_chance' ? `Last chance: ${INTRO_PRICE}${expiry}` : `First year ${INTRO_PRICE}`}</p>
-      <p className="mt-1 text-[13px] leading-snug text-silver">
+    <section aria-label="First-year offer" className="sheet-row" aria-live="polite">
+      <p className="font-display text-[28px] leading-tight text-positive">{offer === 'last_chance' ? `Last chance: ${INTRO_PRICE}${expiry}` : `First year ${INTRO_PRICE}`}</p>
+      <p className="mt-1.5 text-[14px] leading-snug text-silver">
         {INTRO_PRICE} today instead of {PRICE}. Renews at {YEARLY_PRICE} after the first year, until you cancel.
       </p>
       {applied ? (
@@ -669,10 +672,10 @@ function Checkout(p: {
 
   if (paid)
     return (
-      <div className="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-xl border border-vault-border bg-vault-2 p-6 text-center">
+      <div className="flex min-h-[320px] flex-col items-center justify-center gap-3 py-6 text-center">
         <Spinner className="h-6 w-6 text-silver" />
-        <p className="text-[17px] font-medium">Payment received. Running your deep scan…</p>
-        <p className="text-[13px] text-mute">Archives, forums and images take up to a minute. Your report opens by itself.</p>
+        <p className="mt-2 font-display text-[28px] leading-tight">Payment received. Running your deep scan…</p>
+        <p className="text-[14px] text-mute">Archives, forums and images take up to a minute. Your report opens by itself.</p>
       </div>
     );
 
@@ -690,7 +693,7 @@ function Checkout(p: {
       />
 
       {p.deepReadOffer && (
-        <label className="mb-3 flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border border-vault-border px-3 py-3 text-[14px] leading-snug">
+        <label className="sheet-row flex min-h-12 cursor-pointer items-start gap-3.5 text-[15px] leading-snug">
           <input
             type="checkbox"
             checked={deepRead}
@@ -698,16 +701,16 @@ function Checkout(p: {
               setDeepRead(e.target.checked);
               track('paywall_bump', { kind: 'deep_read', on: e.target.checked }, p.scanId);
             }}
-            className="mt-px h-5 w-5 shrink-0 accent-trust"
+            className="mt-px h-5 w-5 shrink-0 accent-ink"
           />
           <span className="min-w-0">
             <span className="block text-ink">Add the AI deep read — {DEEP_READ_PRICE} (one-time)</span>
-            <span className="mt-0.5 block text-[12px] text-mute">Optional — you can add or remove it anytime.</span>
+            <span className="mt-1 block text-[13px] text-mute">Optional — you can add or remove it anytime.</span>
           </span>
         </label>
       )}
 
-      <div ref={express} className="scroll-mt-20">
+      <div ref={express} className="mt-5 scroll-mt-20">
         <ExpressCheckoutElement
           options={{
             buttonHeight: 52,
@@ -749,10 +752,10 @@ function Checkout(p: {
       </div>
 
       {/* A wallet button is a pay button too, so it carries its own one-line price. The full terms are under the main button. */}
-      {hasExpress && <p className="mt-2 text-center text-[12px] leading-snug text-silver">{p.intro ? INTRO_PRICE_LINE : PRICE_LINE}{withDeepRead && `. ${DEEP_READ_TERMS}`}</p>}
+      {hasExpress && <p className="mt-2.5 text-[13px] leading-snug text-silver">{p.intro ? INTRO_PRICE_LINE : PRICE_LINE}{withDeepRead && `. ${DEEP_READ_TERMS}`}</p>}
 
       {error && (
-        <div ref={errorBox} className="mt-3 scroll-my-24 rounded-xl border border-warn/50 bg-warn/10 p-3 text-sm text-warn-ink" role="alert">
+        <div ref={errorBox} className="my-4 scroll-my-24 border-l border-warn-ink py-0.5 pl-4 text-[15px] leading-snug text-warn-ink" role="alert">
           <p>{error.message}</p>
           {error.offer && (
             <button
@@ -769,20 +772,20 @@ function Checkout(p: {
       )}
 
       {hasExpress && (
-        <div className="my-4 flex items-center gap-3 text-[12px] text-mute" role="separator" aria-label="or pay with card">
-          <span className="h-px flex-1 bg-vault-border" />
+        <div className="my-5 flex items-center gap-3 text-[13px] text-mute" role="separator" aria-label="or pay with card">
+          <span className="h-px flex-1 bg-line" />
           or pay with card
-          <span className="h-px flex-1 bg-vault-border" />
+          <span className="h-px flex-1 bg-line" />
         </div>
       )}
 
         <div ref={card} className="scroll-mt-20">
           {app && wallets?.native === false && (
-            <p className="mb-2 text-[12px] leading-snug text-mute">Apple Pay and Google Pay don&apos;t work inside {app}&apos;s browser — card payment works the same.</p>
+            <p className="mb-3 text-[13px] leading-snug text-mute">Apple Pay and Google Pay don&apos;t work inside {app}&apos;s browser — card payment works the same.</p>
           )}
           {editEmail ? (
             <div className="mb-3">
-              <label htmlFor="checkout-email" className="mb-1 block text-[13px] text-mute">Email</label>
+              <label htmlFor="checkout-email" className="mb-1.5 block text-[14px] text-mute">Email</label>
               <input
                 id="checkout-email"
                 type="email"
@@ -797,16 +800,16 @@ function Checkout(p: {
               />
             </div>
           ) : (
-            <p className="mb-3 flex min-h-11 items-center gap-2 rounded-[10px] border border-vault-border bg-vault-2 pl-3 text-[14px]">
+            <p className="mb-3 flex min-h-11 items-center gap-2.5">
               <IconCheck size={14} className="shrink-0 text-positive-ink" />
-              <span className="min-w-0 flex-1 truncate text-silver">{p.email}</span>
-              <button type="button" onClick={() => setEditEmail(true)} className="h-11 shrink-0 px-3 text-[13px] text-mute underline underline-offset-2 hover:text-ink">
+              <span className="num min-w-0 flex-1 truncate text-[14px] text-silver">{p.email}</span>
+              <button type="button" onClick={() => setEditEmail(true)} className="h-11 shrink-0 pl-3 text-[14px] text-mute underline underline-offset-2 hover:text-ink">
                 Change
               </button>
             </p>
           )}
           <div className="mb-3">
-            <label htmlFor="checkout-name" className="mb-1 block text-[13px] text-mute">Name on card</label>
+            <label htmlFor="checkout-name" className="mb-1.5 block text-[14px] text-mute">Name on card</label>
             <input
               id="checkout-name"
               type="text"
@@ -836,14 +839,14 @@ function Checkout(p: {
               pay();
             }}
             disabled={busy || !stripe}
-            className="btn-primary btn-danger mt-3 min-h-[60px]! gap-1.5! px-2! text-[clamp(14px,4.1vw,17px)]! leading-tight"
+            className="btn-primary btn-danger mt-4 min-h-[60px]! gap-1.5! px-2! text-[clamp(14px,4.1vw,17px)]! leading-tight"
           >
             {busy ? <Spinner /> : <><IconLock size={18} /> Unlock my report — {withDeepRead ? withDeepReadPrice(p.intro) : money(due, YEARLY.currency)}</>}
           </button>
           <Terms text={p.terms} intro={p.intro} />
-          {withDeepRead && <p className="mt-2 text-[13px] leading-relaxed text-silver">{DEEP_READ_TERMS}</p>}
+          {withDeepRead && <p className="mt-2 text-[13px] leading-relaxed text-mute">{DEEP_READ_TERMS}</p>}
         </div>
-      <p className="mt-3 text-center text-[12px] leading-snug text-mute">{isEmail(p.name) ? 'Any card or wallet works. Only unlock a report for an email address that is yours.' : 'Any card or wallet works. Only unlock a report about yourself.'}</p>
+      <p className="mt-3 text-[13px] leading-relaxed text-mute">{isEmail(p.name) ? 'Any card or wallet works. Only unlock a report for an email address that is yours.' : 'Any card or wallet works. Only unlock a report about yourself.'}</p>
     </div>
   );
 }
@@ -851,21 +854,21 @@ function Checkout(p: {
 /** What is bought and what is charged now, before any way to pay. */
 function OrderSummary({ deepRead, intro }: { deepRead: boolean; intro: boolean }) {
   return (
-    <section aria-label="Order summary" className="rounded-xl border border-vault-border bg-vault-2 px-3 py-3 text-[14px] leading-snug">
+    <section aria-label="Order summary" className="sheet-row pt-5! text-[15px] leading-snug">
       <p className="flex items-baseline justify-between gap-3">
-        <span className="min-w-0 text-silver">Full report, 1 year</span>
-        <span className="num shrink-0 text-[17px] font-semibold text-ink">{intro ? INTRO_PRICE : PRICE} today</span>
+        <span className="min-w-0 text-ink">Full report, 1 year</span>
+        <span className="num shrink-0 text-[17px] font-medium text-ink">{intro ? INTRO_PRICE : PRICE}<span className="font-sans text-[15px] font-normal tracking-normal text-silver"> today</span></span>
       </p>
-      <p className="mt-1 text-[12px] text-mute">{intro ? `First year ${INTRO_PRICE}. Then ${YEARLY_PRICE} at every renewal.` : `Flat ${YEARLY_PRICE}. Same price at every renewal.`}</p>
+      <p className="mt-1 text-[13px] text-mute">{intro ? `First year ${INTRO_PRICE}. Then ${YEARLY_PRICE} at every renewal.` : `Flat ${YEARLY_PRICE}. Same price at every renewal.`}</p>
       {deepRead && (
         <>
           <p className="mt-2.5 flex items-baseline justify-between gap-3">
             <span className="min-w-0 text-silver">AI deep read, one-time</span>
             <span className="num shrink-0 text-ink">{DEEP_READ_PRICE}</span>
           </p>
-          <p className="mt-2.5 flex items-baseline justify-between gap-3 border-t border-vault-border pt-2.5">
+          <p className="mt-2.5 flex items-baseline justify-between gap-3">
             <span className="min-w-0 text-silver">Total</span>
-            <span className="num shrink-0 text-[17px] font-semibold text-ink">{withDeepReadPrice(intro)} today</span>
+            <span className="num shrink-0 text-[17px] font-medium text-ink">{withDeepReadPrice(intro)}<span className="font-sans text-[15px] font-normal tracking-normal text-silver"> today</span></span>
           </p>
         </>
       )}
@@ -877,8 +880,8 @@ function OrderSummary({ deepRead, intro }: { deepRead: boolean; intro: boolean }
 function Waiver({ ref, checked, missing, onChange }: { ref: React.Ref<HTMLInputElement>; checked: boolean; missing: boolean; onChange: (on: boolean) => void }) {
   const hint = useId();
   return (
-    <div className={`my-3 rounded-xl border px-3 ${missing ? 'border-warn/60 bg-warn/10' : 'border-vault-border'}`}>
-      <label className="flex min-h-12 cursor-pointer items-start gap-3 py-3 text-[14px] leading-snug text-silver">
+    <div className={`border-b ${missing ? 'border-warn-ink' : 'border-line'}`}>
+      <label className="flex min-h-12 cursor-pointer items-start gap-3.5 py-4 text-[15px] leading-snug text-silver">
         <input
           ref={ref}
           type="checkbox"
@@ -887,12 +890,12 @@ function Waiver({ ref, checked, missing, onChange }: { ref: React.Ref<HTMLInputE
           onChange={(e) => onChange(e.target.checked)}
           aria-invalid={missing}
           aria-describedby={missing ? hint : undefined}
-          className="mt-px h-5 w-5 shrink-0 accent-trust"
+          className="mt-px h-5 w-5 shrink-0 accent-ink"
         />
         <span className="min-w-0">{WITHDRAWAL_WAIVER}</span>
       </label>
       {missing && (
-        <p id={hint} role="alert" className="pb-3 text-[13px] leading-snug text-warn-ink">
+        <p id={hint} role="alert" className="pb-4 pl-[34px] text-[14px] leading-snug text-warn-ink">
           Tick this box to pay. Nothing has been charged.
         </p>
       )}
@@ -904,8 +907,8 @@ function Waiver({ ref, checked, missing, onChange }: { ref: React.Ref<HTMLInputE
 function Terms({ text, intro }: { text: string; intro: boolean }) {
   return (
     <>
-      <p className="mt-3 text-center text-[14px] font-medium leading-snug text-ink">{intro ? `${INTRO_PRICE} first year, then ${YEARLY_PRICE}. Cancel anytime.` : `${YEARLY_PRICE}, flat. Cancel anytime.`}</p>
-      <p className="mt-2 text-[13px] leading-relaxed text-silver">{text}</p>
+      <p className="mt-4 text-[15px] font-medium leading-snug text-ink">{intro ? `${INTRO_PRICE} first year, then ${YEARLY_PRICE}. Cancel anytime.` : `${YEARLY_PRICE}, flat. Cancel anytime.`}</p>
+      <p className="mt-2 text-[13px] leading-relaxed text-mute">{text}</p>
     </>
   );
 }

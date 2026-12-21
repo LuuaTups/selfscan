@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { IconAt, IconImage } from './icons';
-import { SafariBar } from './Safari';
 import { Favicon } from './ui';
 import { useSeen } from './useSeen';
 
@@ -18,7 +17,7 @@ const SURFACE = [
 const BURIED = [
   {
     icon: <Favicon domain="web.archive.org" size={16} />,
-    site: 'Wayback Archive',
+    site: 'Wayback archive',
     year: '2018',
     tag: 'Archived',
     title: 'Deleted portfolio & old bio still frozen online',
@@ -27,7 +26,7 @@ const BURIED = [
   },
   {
     icon: <IconAt size={15} className="text-warn-ink" />,
-    site: 'Cached Forum Thread',
+    site: 'Cached forum thread',
     year: '2019',
     tag: 'Old handle',
     title: 'Old handle alex.mercer94 linked back to a real name',
@@ -36,7 +35,7 @@ const BURIED = [
   },
   {
     icon: <Favicon domain="whitepages.com" size={16} />,
-    site: 'Public People Record',
+    site: 'Public people record',
     year: null,
     tag: 'Exposed',
     title: 'Full address history, age, and 3 family members',
@@ -45,7 +44,7 @@ const BURIED = [
   },
   {
     icon: <IconImage size={15} className="text-danger-ink" />,
-    site: 'Indexed Photo Cache',
+    site: 'Indexed photo cache',
     year: null,
     tag: 'Photos',
     title: '4 old tagged photos still searchable',
@@ -79,22 +78,22 @@ export function SearchIntercept() {
 
   return (
     <div ref={ref} className="min-w-0">
-      <section aria-label={`Example: a search for ${EMAIL}, a made-up person`} className="relative overflow-hidden rounded-2xl border border-line-strong bg-surface">
-        <div className="hairline-b bg-surface-2">
-          <SafariBar url={EMAIL} />
-          <div className="px-3 pb-3 sm:px-4">
-            <div role="group" aria-label="Search depth" className="relative grid grid-cols-2 rounded-lg border border-line bg-bg p-[3px]">
+      <section aria-label={`Example: a search for ${EMAIL}, a made-up person`} className="relative overflow-hidden border border-line bg-surface">
+        <div className="hairline-b">
+          <p className="num truncate px-4 pb-3 pt-4 text-[14px] text-silver sm:px-6" aria-hidden>{EMAIL}</p>
+          <div className="px-4 sm:px-6">
+            <div role="group" aria-label="Search depth" className="relative -mb-px grid grid-cols-2">
               <span
                 aria-hidden
-                className={`absolute inset-y-[3px] left-[3px] w-[calc(50%-3px)] rounded-[4px] bg-surface-3 transition-transform duration-300 ease-out ${deep ? 'translate-x-full' : ''}`}
+                className={`absolute bottom-0 left-0 h-px w-1/2 bg-ink transition-transform duration-300 ease-out ${deep ? 'translate-x-full' : ''}`}
               />
-              {([['Surface Google', false], ['Mirror Deep Scan', true]] as const).map(([label, v]) => (
+              {([['Page one of Google', false], ['Mirror deep scan', true]] as const).map(([label, v]) => (
                 <button
                   key={label}
                   type="button"
                   aria-pressed={deep === v}
                   onClick={() => pick(v)}
-                  className={`relative h-10 whitespace-nowrap rounded-[8px] text-[13px] font-medium max-[359px]:text-[11px] transition-colors duration-300 ${deep === v ? 'text-ink' : 'text-mute hover:text-silver'}`}
+                  className={`relative h-11 whitespace-nowrap text-left text-[14px] font-medium max-[359px]:text-[12px] transition-colors duration-300 ${deep === v ? 'text-ink' : 'text-mute hover:text-silver'}`}
                 >
                   {label}
                 </button>
@@ -113,7 +112,7 @@ export function SearchIntercept() {
                     <span className="grid w-5 shrink-0 place-items-center"><Favicon domain={r.domain} size={16} /></span>
                     <div className="min-w-0 leading-tight">
                       <p className="truncate text-[13.5px] text-ink">{r.site}</p>
-                      <p className="mt-0.5 truncate text-[12px] text-mute">{r.path}</p>
+                      <p className="mt-0.5 truncate text-[12.5px] text-mute">{r.path}</p>
                     </div>
                   </div>
                   <p className="mt-2 text-[17px] leading-[1.35] tracking-tight text-ink sm:text-[18.5px]">{r.title}</p>
@@ -122,7 +121,7 @@ export function SearchIntercept() {
               ))}
             </ul>
             <p className="my-auto py-6 text-center text-[17px] leading-snug text-mute">
-              <span className="block text-[22px] font-medium tracking-tight text-ink">Looks clean, right?</span>
+              <span className="block font-display text-[30px] leading-none text-ink">Looks clean, right?</span>
               <span className="mt-2 block text-[14px]">Page 1 hides the rest.</span>
             </p>
           </div>
@@ -151,11 +150,11 @@ export function SearchIntercept() {
           </ul>
         </div>
 
-        <div className="flex items-center gap-4 border-t border-white/[.09] bg-surface-2 px-4 py-3 sm:px-6">
+        <div className="flex items-center gap-4 border-t border-line px-4 py-3 sm:px-6">
           <p className="flex shrink-0 items-baseline gap-2" aria-live="polite">
             <span className="sr-only">{deep ? `Mirror found: ${BURIED_HITS} buried hits` : `Surface search: ${SURFACE_HITS} result`}</span>
             <span className="text-[13.5px] text-mute" aria-hidden>{deep ? 'Mirror found:' : 'Surface search:'}</span>
-            <span className="num count-live text-[26px] font-medium leading-none tracking-tighter" style={{ '--n': deep ? BURIED_HITS : SURFACE_HITS } as React.CSSProperties} aria-hidden />
+            <span className="count-live font-display text-[34px] leading-none" style={{ '--n': deep ? BURIED_HITS : SURFACE_HITS } as React.CSSProperties} aria-hidden />
             <span className={`text-[13.5px] font-medium ${deep ? 'text-ink' : 'text-mute'}`} aria-hidden>{deep ? 'buried hits' : 'result'}</span>
           </p>
           <span className="morph ml-auto flex h-4 items-stretch gap-[3px] sm:gap-1" aria-hidden>
@@ -169,7 +168,7 @@ export function SearchIntercept() {
           </span>
         </div>
       </section>
-      <p className="mt-3.5 text-center text-[12.5px] leading-relaxed text-mute">Alex Mercer is made up, and so are these hits. Yours come from what is really public and traces back to your email.</p>
+      <p className="mt-3.5 text-[13px] leading-relaxed text-mute">Alex Mercer is made up, and so are these hits. Yours come from what is really public and traces back to your email.</p>
     </div>
   );
 }

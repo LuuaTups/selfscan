@@ -19,7 +19,7 @@ export function Unlocking() {
   return (
     <div className="pt-[22dvh] flex flex-col items-center gap-3 text-center">
       <Spinner className="h-7 w-7 text-silver" />
-      <h1 className="text-[26px] font-medium tracking-tight">Unlocking your report…</h1>
+      <h1 className="display text-[40px]">Unlocking your report…</h1>
       <p className="max-w-xs text-[15px] text-mute">
         {slow
           ? 'Your bank is taking longer than usual. You can close this page: your report opens here, or from your account page, as soon as the payment clears.'

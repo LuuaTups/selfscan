@@ -1,5 +1,5 @@
 import { CATEGORY_LABEL, type Category, type Finding } from '@/lib/search/types';
-import type { Badge, HalfItem, LockedItem } from '@/lib/view';
+import type { HalfItem, LockedItem } from '@/lib/view';
 import { isBreach, isCoverage } from '@/lib/scoring';
 import { Favicon } from './ui';
 import { IconClock, IconImage, IconLock, IconNews, IconTag, IconUser } from './icons';
@@ -19,7 +19,7 @@ export function CategoryChips({ counts }: { counts: Record<Category, number> }) 
         .map((c) => (
           <span key={c} className="flex items-center gap-1.5 text-[13.5px] text-mute">
             <span className={tint(c)}>{ICON[c]({ size: 15 })}</span>
-            <b className="num font-medium text-ink">{counts[c]}</b> {(counts[c] === 1 ? singular(c) : CATEGORY_LABEL[c]).toLowerCase()}
+            <b className="font-medium tabular-nums text-ink">{counts[c]}</b> {(counts[c] === 1 ? singular(c) : CATEGORY_LABEL[c]).toLowerCase()}
           </span>
         ))}
     </div>
@@ -85,9 +85,15 @@ function barWidth(seed: string, i: number) {
   return 34 + (h % 48);
 }
 
-/** Crimson for leaks and people-search listings, amber for every other trail, silver for a site that still has to be ruled out. */
-export const badgeTone = (badge: Badge, coverage = false) => (coverage ? 'ev-badge-silver' : badge === 'Breach exposure' || badge === 'Broker index' ? 'ev-badge-hot' : 'ev-badge-warn');
-export const EvidenceBadge = ({ badge, coverage = false }: { badge: Badge; coverage?: boolean }) => <span className={`ev-badge ${badgeTone(badge, coverage)}`}>{badge}</span>;
+/** What kind of page it is, in plain words next to the name. Crimson for leaks and people-search listings only. */
+const Trace = ({ item }: { item: LockedItem }) => (
+  <span className="text-[13.5px] leading-snug text-mute">
+    <span className={!item.coverage && (item.badge === 'Breach exposure' || item.badge === 'Broker index') ? 'text-danger-ink' : ''}>{item.badge}</span>
+    {item.possible && ', possible match'}
+  </span>
+);
+
+const RowLock = () => <IconLock size={15} className="mt-1 shrink-0 text-mute transition-colors group-hover:text-ink" />;
 
 function tease(item: LockedItem) {
   if (item.kind === 'breach') return item.exposes.fields.includes('password') ? 'Your email is in this leak, and it included passwords' : 'Your email is in this leak';
@@ -95,20 +101,17 @@ function tease(item: LockedItem) {
   return TEASE_BY_DOMAIN[item.sourceDomain] ?? TEASE[item.category];
 }
 
-/** The same card in one line, for the rows further down the list. */
+/** The same row in one line, for the ones further down the list. */
 export function LockedLine({ item, n }: { item: LockedItem; n: number }) {
   return (
-    <span className="flex min-h-11 items-center gap-3 py-3">
+    <span className="flex min-h-14 items-center gap-3.5 py-3 sm:gap-5">
       <Favicon domain={item.sourceDomain} size={20} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15.5px] font-medium leading-tight tracking-tight text-ink">{item.sourceName}</span>
-        <span className="mt-1.5 flex items-center gap-2">
-          <EvidenceBadge badge={item.badge} coverage={item.coverage} />
-          {item.possible && <span className="truncate text-[12px] leading-none text-mute">Possible match</span>}
-        </span>
+      <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5">
+        <span className="truncate text-[17px] font-medium leading-snug text-ink">{item.sourceName}</span>
+        <Trace item={item} />
       </span>
-      <span className="redact h-2.5! shrink-0" style={{ width: `${barWidth(item.id, 5)}px` }} aria-hidden />
-      <IconLock size={14} className="shrink-0 text-mute transition-colors group-hover:text-ink" />
+      <span className="redact h-2.5! shrink-0 max-[359px]:hidden" style={{ width: `${barWidth(item.id, 5)}px` }} aria-hidden />
+      <IconLock size={15} className="shrink-0 text-mute transition-colors group-hover:text-ink" />
       <span className="sr-only">Record {n}, sealed. Tap to go to checkout.</span>
     </span>
   );
@@ -117,65 +120,56 @@ export function LockedLine({ item, n }: { item: LockedItem; n: number }) {
 /** The most surprising result still sealed. It says that it exists and nothing else: no source, no kind, no words from it. */
 export function HiddenRow({ possible }: { possible: boolean }) {
   return (
-    <span className="flex items-start gap-3.5 p-4 sm:p-5">
-      <span className="redact h-10! w-10! shrink-0 rounded-lg" aria-hidden />
+    <span className="flex items-start gap-4">
       <span className="min-w-0 flex-1">
-        <span className="block text-[18px] font-medium leading-tight tracking-tight text-ink">The one we didn&apos;t show you</span>
-        <span className="mt-3 flex gap-1.5" aria-hidden>
-          <span className="redact h-3!" style={{ width: '46%' }} />
-          <span className="redact h-3!" style={{ width: '27%' }} />
+        <span className="block font-display text-[31px] leading-[1.05] text-ink sm:text-[40px]">The one we didn&apos;t show you</span>
+        <span className="mt-4 flex gap-2" aria-hidden>
+          <span className="redact h-3.5!" style={{ width: '46%' }} />
+          <span className="redact h-3.5!" style={{ width: '27%' }} />
         </span>
-        <span className="mt-3 block text-[14px] leading-snug text-mute">
+        <span className="mt-4 block max-w-[56ch] text-[15px] leading-relaxed text-mute">
           Of the results we haven&apos;t named, this ranked as the most surprising.{possible && ' It is a possible match.'} Its source opens with your report.
         </span>
       </span>
-      <IconLock size={16} className="mt-0.5 shrink-0 text-mute transition-colors group-hover:text-ink" />
+      <IconLock size={17} className="mt-2.5 shrink-0 text-mute transition-colors group-hover:text-ink" />
     </span>
   );
 }
 
 /**
- * One evidence card: the real source, what kind of page it is and the kinds of fields such a page shows.
+ * One sealed row: the real source, what kind of page it is and the kinds of fields such a page shows.
  * The title is a solid bar. The real text is never sent to the browser, and nothing is made up in its place.
  */
 export function LockedRow({ item, n }: { item: LockedItem | HalfItem; n: number }) {
   const preview = 'preview' in item ? item.preview : null;
   const fields = item.exposes.fields.map((f) => (f === 'address' ? 'address history' : f)).join(', ');
   return (
-    <div className="flex h-full flex-col pb-7 pt-4">
-      <div className="flex items-center justify-between gap-3">
-        <span className="flex min-w-0 items-center gap-2">
-          <EvidenceBadge badge={item.badge} coverage={item.coverage} />
-          {item.possible && <span className="truncate text-[12px] text-mute">Possible match</span>}
-        </span>
-        <IconLock size={14} className="shrink-0 text-mute transition-colors group-hover:text-ink" />
+    <div className="flex items-start gap-3.5 py-4.5 sm:gap-5 sm:py-5.5">
+      <span className="mt-0.5 flex shrink-0"><Favicon domain={item.sourceDomain} size={20} /></span>
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-baseline gap-x-2.5">
+          <span className="max-w-full truncate text-[17px] font-medium leading-snug text-ink">{item.sourceName}</span>
+          <Trace item={item} />
+        </p>
+        {/* The page's own title: its first words when they are safe to show, then bars. */}
+        <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[15px] leading-snug text-ink">
+          {preview && <span>{preview}</span>}
+          <span className="redact h-3!" style={{ width: preview ? `${Math.min(14, Math.max(6, item.len - preview.length))}ch` : `${barWidth(item.id, 7) * 0.62}%` }} role="img" aria-label="sealed" />
+          <span className="redact h-3!" style={{ width: `${barWidth(item.id, 3) * 0.3}%` }} aria-hidden />
+        </p>
+        {/* Listings aren't opened by the scan, so their fields are what such a site usually lists. */}
+        <p className="mt-2.5 max-w-[62ch] text-[15px] leading-snug text-silver">
+          {tease(item)}.
+          {item.kind !== 'breach' && (
+            <span className="text-mute">
+              {' '}
+              {item.exposes.usually ? 'Usually shows' : 'Shows'} {fields}.
+            </span>
+          )}
+        </p>
+        <span className="sr-only">Record {n}, sealed. Tap to go to checkout.</span>
       </div>
-      <div className="mt-3.5 flex items-center gap-3">
-        <Favicon domain={item.sourceDomain} size={22} />
-        <span className="min-w-0">
-          <span className="block truncate text-[20px] font-medium leading-tight tracking-tight text-ink">{item.sourceName}</span>
-        </span>
-      </div>
-      {/* The page's own title: its first words when they are safe to show, then bars. */}
-      <p className="mt-3.5 text-[15px] font-medium leading-snug tracking-tight text-ink">
-        {preview && <>{preview} </>}
-        <span className="redact" style={{ width: preview ? `${Math.min(14, Math.max(6, item.len - preview.length))}ch` : `${barWidth(item.id, 7) + 16}%` }} role="img" aria-label="sealed" />
-      </p>
-      <span className="mt-1.5 flex gap-1.5" aria-hidden>
-        <span className="redact h-2.5!" style={{ width: `${barWidth(item.id, 3) * 0.6}%` }} />
-        <span className="redact h-2.5!" style={{ width: `${barWidth(item.id, 11) * 0.5}%` }} />
-      </span>
-      {/* Listings aren't opened by the scan, so their fields are what such a site usually lists. */}
-      <p className="mt-3 flex-1 text-[14px] leading-snug text-silver">
-        {tease(item)}.
-        {item.kind !== 'breach' && (
-          <span className="text-mute">
-            {' '}
-            {item.exposes.usually ? 'Usually shows' : 'Shows'} {fields}.
-          </span>
-        )}
-      </p>
-      <span className="sr-only">Record {n}, sealed. Tap to go to checkout.</span>
+      <RowLock />
     </div>
   );
 }

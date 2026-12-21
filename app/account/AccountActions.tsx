@@ -109,10 +109,10 @@ export function CancelButton(p: CancelProps) {
 
   const offer = reason ? offerFor(reason) : null;
   const small = 'min-h-11 w-full py-2 text-sm text-mute underline underline-offset-4 transition-colors hover:text-ink disabled:opacity-50';
-  const title = 'mt-1 text-[18px] font-medium leading-snug outline-none! text-balance';
+  const title = 'mt-1 font-display text-[27px] leading-tight outline-none! text-balance';
   return (
-    <div key={step} className="animate-tab mt-4 border-t border-vault-border pt-4">
-      <p className="text-[12px] text-mute">Step {step} of 3</p>
+    <div key={step} className="animate-tab mt-4 border-t border-line pt-4">
+      <p className="text-[13px] text-mute">Step {step} of 3</p>
 
       {step === 1 && (
         <>
@@ -127,7 +127,7 @@ export function CancelButton(p: CancelProps) {
                   track('cancel_reason', { reason: key, sku: p.sku });
                   go(offerFor(key) ? 2 : 3);
                 }}
-                className="flex min-h-12 items-center justify-between gap-2.5 rounded-xl border border-vault-border px-3.5 py-2 text-left text-[15px] leading-tight text-silver transition-colors hover:border-silver/40 hover:bg-vault-2"
+                className="flex min-h-12 items-center justify-between gap-2.5 rounded-xl border border-line-strong px-3.5 py-2 text-left text-[15px] leading-tight text-silver transition-colors hover:border-silver/40 hover:bg-surface-2"
               >
                 {text}
                 <IconChevron size={16} className="shrink-0 text-mute" />
@@ -260,10 +260,10 @@ export function AccountActions({ signedIn }: { signedIn: boolean }) {
 export function EmailSignIn() {
   const [email, setEmail] = useState('');
   const [state, setState] = useState<'idle' | 'busy' | 'sent'>('idle');
-  if (state === 'sent') return <p className="card mt-4 p-4 text-sm leading-relaxed">If that email has a report, a sign-in link is on its way. Check your inbox (and spam).</p>;
+  if (state === 'sent') return <p className="mt-6 border-y border-line py-5 text-[15px] leading-relaxed">If that email has a report, a sign-in link is on its way. Check your inbox (and spam).</p>;
   return (
     <form
-      className="card mt-4 p-4 sm:p-5"
+      className="mt-6 border-y border-line py-5"
       onSubmit={async (e) => {
         e.preventDefault();
         setState('busy');
@@ -272,7 +272,7 @@ export function EmailSignIn() {
       }}
     >
       <p className="text-[16px] font-medium">Already paid? Email me a sign-in link</p>
-      <div className="mt-2 flex gap-2">
+      <div className="mt-3 flex gap-2">
         <input type="email" inputMode="email" autoComplete="email" aria-label="Your email" placeholder="you@email.com" value={email} onChange={(e) => setEmail(e.target.value)} className="field h-11 min-w-0 flex-1 px-3!" />
         <button disabled={state === 'busy'} className="btn-ghost min-h-11! w-auto! shrink-0">Send</button>
       </div>

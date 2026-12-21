@@ -18,9 +18,9 @@ function Arc({ score, width }: { score: number; width: number }) {
   const t = tone(score).arc;
   return (
     <svg viewBox="0 0 200 200" className="h-full w-full" aria-hidden>
-      <path d={d} stroke="rgba(223,229,235,.09)" strokeWidth={width} fill="none" strokeLinecap="round" />
+      <path d={d} stroke="rgba(236,238,242,.09)" strokeWidth={width} fill="none" strokeLinecap="butt" />
       {score > 0 && (
-        <path d={d} pathLength={100} className="gauge-arc" style={{ strokeDasharray: `${score} 100` }} stroke={t} strokeWidth={width} fill="none" strokeLinecap="round" />
+        <path d={d} pathLength={100} className="gauge-arc" style={{ strokeDasharray: `${score} 100` }} stroke={t} strokeWidth={width} fill="none" strokeLinecap="butt" />
       )}
     </svg>
   );
@@ -35,20 +35,21 @@ function Count({ score, className }: { score: number; className: string }) {
   );
 }
 
-/** The results hero: the score as the largest figure on the page, over a hairline scale. Printed as is: no count-up that could be caught at 0. */
-export function ScoreFigure({ score }: { score: number }) {
+/** The results hero: the score as the largest thing on the page, over a hairline scale. Printed as is: no count-up that could be caught at 0. */
+export function ScoreFigure({ score, status }: { score: number; status: React.ReactNode }) {
   const t = tone(score);
   return (
-    <>
-      <span className="flex items-end gap-2.5 lg:gap-4">
-        <span className="figure figure-score" style={{ color: t.text === TONE.high.text ? t.arc : t.text }}>{score}</span>
-        <span className="text-[22px] font-medium leading-none tracking-tight text-mute lg:text-[30px]">/100</span>
+    <div>
+      <p className="flex items-end gap-3 lg:gap-5">
+        <span className="numeral text-[164px] sm:text-[220px] lg:text-[288px]" style={{ color: t.text === TONE.high.text ? t.arc : t.text }}>{score}</span>
+        <span className="font-display text-[34px] leading-none text-mute sm:text-[42px] lg:text-[52px]">/100</span>
+      </p>
+      <span className="relative mt-6 block h-px w-full bg-line-strong lg:mt-9" aria-hidden>
+        <span className="absolute left-0 top-0 h-px" style={{ width: `${score}%`, background: t.arc }} />
+        <span className="absolute -top-[5px] h-[11px] w-px" style={{ left: `${Math.min(99.5, score)}%`, background: t.arc }} />
       </span>
-      <span className="mt-4 block h-[3px] w-full bg-line lg:mt-6" aria-hidden>
-        <span className="block h-full" style={{ width: `${score}%`, background: t.arc }} />
-      </span>
-      <span className="figure-label">Exposure risk score</span>
-    </>
+      <p className="mt-3 text-[15px] leading-snug text-mute">Exposure score. {status}</p>
+    </div>
   );
 }
 
@@ -61,11 +62,11 @@ export function TierScale({ score }: { score: number }) {
     <div role="img" aria-label={`Tier ${at + 1} of 5: The ${TIERS[at]}`}>
       <div className="relative flex gap-1 pt-2.5">
         {TIERS.map((t, i) => (
-          <span key={t} className="h-1 flex-1 rounded-full" style={{ background: i <= at ? tone(score).arc : 'rgba(223,229,235,.1)', opacity: i <= at ? 0.35 + (0.65 * (i + 1)) / (at + 1) : 1 }} />
+          <span key={t} className="h-[3px] flex-1" style={{ background: i <= at ? tone(score).arc : 'rgba(236,238,242,.1)', opacity: i <= at ? 0.35 + (0.65 * (i + 1)) / (at + 1) : 1 }} />
         ))}
         <span className="absolute top-0 h-0 w-0 -translate-x-1/2 border-x-[5px] border-t-[6px] border-x-transparent border-t-silver" style={{ left: `${Math.min(99, Math.max(1, score))}%` }} />
       </div>
-      <div className="mt-2 flex justify-between font-mono text-[11px] text-dim">
+      <div className="mt-2 flex justify-between text-[12px] text-mute">
         <span className={at === 0 ? 'text-silver' : ''}>The Ghost</span>
         {at > 0 && at < 4 && <span className="text-silver">The {TIERS[at]}</span>}
         <span className={at === 4 ? 'text-silver' : ''}>The Open Book</span>
@@ -80,21 +81,21 @@ export function ScoreGauge({ score, percentile, size = 'lg', tag }: { score: num
     return (
       <div className="flex items-center gap-5">
         <div className="relative h-[112px] w-[112px] shrink-0">
-          <Arc score={score} width={11} />
+          <Arc score={score} width={5} />
           <span className="absolute inset-0 flex flex-col items-center justify-center leading-none">
-            <Count score={score} className="num text-[38px] font-medium tracking-tighter" />
-            <span className="num mt-1 text-[11px] text-mute">/100</span>
+            <Count score={score} className="numeral text-[50px]" />
+            <span className="mt-2 text-[12px] text-mute">/100</span>
           </span>
         </div>
         <div className="min-w-0">
-          <p className="eyebrow">Exposure score</p>
-          <p className="mt-1 text-[21px] font-medium leading-tight tracking-tight" style={{ color: t.text }}>
+          <p className="text-[13px] text-mute">Exposure score</p>
+          <p className="mt-1 font-display text-[27px] leading-tight" style={{ color: t.text }}>
             {scoreLabel(score)}
           </p>
-          {tag && <p className="num mt-2 inline-block rounded-md border border-line-strong bg-surface-2 px-2 py-1 text-[12px] text-silver">{tag}</p>}
+          {tag && <p className="mt-1 text-[14px] text-silver">{tag}</p>}
           {percentile != null && (
             <p className="mt-2 text-[13px] text-mute">
-              More exposed than <b className="num font-medium text-ink">{percentile}%</b> of people who checked
+              More exposed than <b className="font-medium text-ink">{percentile}%</b> of people who checked
             </p>
           )}
         </div>
@@ -104,19 +105,19 @@ export function ScoreGauge({ score, percentile, size = 'lg', tag }: { score: num
   return (
     <div className="flex flex-col items-center">
       <div className="relative h-[210px] w-[210px]">
-        <Arc score={score} width={9} />
+        <Arc score={score} width={4} />
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <Count score={score} className="num text-[68px] font-medium leading-none tracking-tighter" />
-          <span className="eyebrow mt-2">Exposure score</span>
+          <Count score={score} className="numeral text-[96px]" />
+          <span className="mt-3 text-[13px] text-mute">Exposure score</span>
         </div>
       </div>
-      <p className="-mt-3 text-xl font-medium tracking-tight" style={{ color: t.text }}>
+      <p className="-mt-3 font-display text-[29px] leading-tight" style={{ color: t.text }}>
         {scoreLabel(score)}
       </p>
-      {tag && <p className="num mt-2 rounded-md border border-line-strong bg-surface-2 px-2.5 py-1 text-[12px] text-silver">{tag}</p>}
+      {tag && <p className="mt-1 text-[14px] text-silver">{tag}</p>}
       {percentile != null && (
         <p className="mt-2 text-sm text-mute">
-          More visible than <b className="num font-medium text-ink">{percentile}%</b> of people who checked
+          More visible than <b className="font-medium text-ink">{percentile}%</b> of people who checked
         </p>
       )}
     </div>

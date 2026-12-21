@@ -27,11 +27,11 @@ export function UnlockTap({ scanId, label, row, surface = 'teaser_card', item, c
   );
 }
 
-/** The quiet "Unlock →" at the right edge of a tappable row. */
+/** The quiet "Unlock" at the right edge of a tappable row. */
 export function UnlockBadge() {
   return (
-    <span className="shrink-0 whitespace-nowrap text-[14px] font-medium leading-none tracking-tight text-ink">
-      Unlock <span aria-hidden>→</span>
+    <span className="shrink-0 whitespace-nowrap text-[14px] font-medium leading-none text-ink underline decoration-line-strong underline-offset-[5px] transition-colors group-hover:decoration-ink">
+      Unlock
     </span>
   );
 }

@@ -26,11 +26,11 @@ function Panel({ after }: { after: boolean }) {
     <div className={`h-full p-5 pb-14 sm:p-7 sm:pb-16 ${after ? 'bg-surface-2' : 'bg-surface'}`}>
       <div className={`flex items-end justify-between ${after ? 'flex-row-reverse' : ''}`}>
         <p className={after ? 'text-right' : ''}>
-          <span className="num text-[64px] font-semibold leading-none tracking-tighter sm:text-[88px]">{after ? AFTER : BEFORE}</span>
-          <span className={`mt-1 block text-[14px] font-medium ${after ? 'text-positive' : 'text-danger-ink'}`}>{after ? 'Protected' : 'Wide open'}</span>
+          <span className="numeral text-[104px] sm:text-[148px]">{after ? AFTER : BEFORE}</span>
+          <span className={`mt-3 block text-[15px] font-medium ${after ? 'text-positive' : 'text-danger-ink'}`}>{after ? 'Protected' : 'Wide open'}</span>
         </p>
       </div>
-      <ul className="mt-5 divide-y divide-white/[.08]">
+      <ul className="mt-5 divide-y divide-line">
         {ROWS.map(([r, status, tone]) => (
           <li key={r} className="flex h-12 items-center justify-between gap-3 text-[14px]">
             {/* Each side keeps its status next to its own edge, so it stays readable while the handle moves. */}
@@ -60,7 +60,7 @@ export function BeforeAfter() {
   const [x, setX] = useState(56);
   return (
     <div className="grid items-center gap-12 lg:grid-cols-[1.45fr_1fr] lg:gap-14">
-      <div className="relative touch-pan-y select-none overflow-hidden rounded-2xl border border-line-strong has-[input:focus-visible]:outline has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-silver">
+      <div className="relative touch-pan-y select-none overflow-hidden border border-line has-[input:focus-visible]:outline has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-silver">
         <Panel after />
         <div className="absolute inset-0 transition-[clip-path] duration-200 ease-out" style={{ clipPath: `inset(0 ${100 - x}% 0 0)` }}>
           <Panel after={false} />
@@ -96,7 +96,7 @@ export function BeforeAfter() {
             <li key={n.title} className="border-t border-line py-5">
               <p className="flex items-baseline justify-between gap-3 text-[16px] font-medium leading-tight tracking-tight">
                 {n.title}
-                <time className="num shrink-0 text-[12px] font-normal text-mute">{n.day}</time>
+                <time className="shrink-0 text-[13px] font-normal text-mute">{n.day}</time>
               </p>
               <p className="mt-1.5 text-[14px] leading-snug text-mute">
                 <span className={n.tone}>{n.what}.</span> {n.text}

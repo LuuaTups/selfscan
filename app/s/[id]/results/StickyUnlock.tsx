@@ -21,13 +21,13 @@ export function HeroUnlock({ scanId, label }: { scanId: string; label: string })
           trackBehavior('unlock_cta_clicked', { scanId, surface: 'results_header', price: YEARLY_PRICE });
           followToCheckout(e, { from: 'results_header', tracked: true });
         }}
-        className="btn-primary btn-danger min-h-[60px]! px-4! text-[17px]!"
+        className="btn-primary btn-danger min-h-[60px]! px-4! text-[18px]!"
       >
         <span>{label}</span>
         <span aria-hidden>·</span>
         <span className="num whitespace-nowrap">{YEARLY_PRICE}</span>
       </a>
-      <p className="mt-2 text-center text-[12px] leading-snug text-mute">
+      <p className="mt-3 text-[13px] leading-snug text-silver">
         {YEARLY_PRICE} (basically free) · Cancel in 2 clicks
       </p>
     </div>
@@ -62,20 +62,19 @@ export function StickyUnlock({ scanId }: { scanId: string }) {
   const show = !!seen && !seen.hero && !seen.checkout;
   return (
     <div inert={!show} style={{ bottom: 'var(--consent-h, 0px)' }} className={`unlock-bar fixed inset-x-0 z-50 ${show ? '' : 'invisible translate-y-full opacity-0'}`}>
-      <div className="mx-auto max-w-[480px] px-3 pt-2.5">
-        <a
-          href={`#${FORM_ID}`}
-          onClick={(e) => {
-            trackBehavior('unlock_cta_clicked', { scanId, surface: 'sticky_bar', price: YEARLY_PRICE });
-            followToCheckout(e, { from: 'sticky', tracked: true });
-          }}
-          className="btn-primary btn-danger whitespace-nowrap px-4!"
-        >
-          <span className="num">{PRICE}</span>
-          <span aria-hidden>·</span>
-          <span>unlocks instantly</span>
-        </a>
-      </div>
+      <a
+        href={`#${FORM_ID}`}
+        onClick={(e) => {
+          trackBehavior('unlock_cta_clicked', { scanId, surface: 'sticky_bar', price: YEARLY_PRICE });
+          followToCheckout(e, { from: 'sticky', tracked: true });
+        }}
+        className="group mx-auto flex max-w-[1180px] items-center justify-between gap-4 px-5 pt-2.5 md:px-8"
+      >
+        <span className="min-w-0 truncate text-[15px] text-silver">
+          <span className="num text-[16px] font-medium text-ink">{PRICE}</span> · unlocks instantly
+        </span>
+        <span className="btn-primary btn-danger min-h-[48px]! w-auto! shrink-0 px-7! group-hover:bg-[#d91a33] group-active:translate-y-px">Unlock</span>
+      </a>
     </div>
   );
 }

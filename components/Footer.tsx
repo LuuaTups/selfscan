@@ -7,7 +7,7 @@ export function Footer() {
     <footer className="mt-20 border-t border-line pb-10 pt-8 text-[13px] leading-relaxed text-mute md:mt-28">
       <div className="grid gap-8 md:grid-cols-[1.7fr_1fr]">
         <div className="max-w-[640px] space-y-2.5">
-          <p className="text-[13px] font-semibold uppercase tracking-[0.18em] text-silver">{BRAND}</p>
+          <p className="font-display text-[25px] leading-none text-ink">{BRAND}</p>
           <p>
             {BRAND} shows publicly available information about <b className="font-semibold text-silver">you</b>. Only scan an email address that is yours. It is not a consumer reporting agency and
             must not be used for employment, tenant screening, credit or insurance decisions.

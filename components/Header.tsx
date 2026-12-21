@@ -5,11 +5,11 @@ import { usePathname } from 'next/navigation';
 import { BRAND } from '@/lib/config';
 import { IconLock } from './icons';
 
-/** The mark: a silver mirror frame with one crimson scan line (same drawing as app/icon.svg). */
+/** The mark: a bone-white mirror frame with one crimson scan line (same drawing as app/icon.svg). */
 export function Mark({ size = 22 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden>
-      <path d="M14 50V14l18 20 18-20v36" stroke="#DFE5EB" strokeWidth="6" strokeLinecap="square" strokeLinejoin="miter" />
+      <path d="M14 50V14l18 20 18-20v36" stroke="#ECEEF2" strokeWidth="6" strokeLinecap="square" strokeLinejoin="miter" />
       <path d="M6 43 58 29" stroke="#EF233C" strokeWidth="3.5" strokeLinecap="round" />
     </svg>
   );
@@ -22,11 +22,11 @@ export function Header() {
   const brand = (
     <>
       <Mark />
-      <span className="text-[15px] font-semibold uppercase tracking-[0.18em] text-ink">{BRAND}</span>
+      <span className="font-display text-[25px] leading-none tracking-[-0.01em] text-ink">{BRAND}</span>
     </>
   );
   return (
-    <header className="sticky top-0 z-30 w-full border-b border-line bg-bg/75 backdrop-blur-xl">
+    <header className="sticky top-0 z-30 w-full border-b border-line bg-bg/85 backdrop-blur-xl">
       <div className="mx-auto flex h-[52px] max-w-[1180px] items-center justify-between px-5 md:px-8">
         {inFunnel ? <span className="flex items-center gap-2.5">{brand}</span> : <Link href="/" className="flex items-center gap-2.5">{brand}</Link>}
         {inFunnel ? (
