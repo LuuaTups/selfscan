@@ -1,0 +1,359 @@
+import 'server-only';
+import type Stripe from 'stripe';
+import { q, q1 } from './db';
+import { id } from './ids';
+import { ensureCustomer, statementDescriptor, stripe, yearlyPriceId } from './stripe';
+import { CURRENCY, PRICES, THRESHOLDS, YEARLY, type Sku } from './config';
+import { renewalDate, renewalTerms } from './consent';
+import { getFindings, type ScanRow } from './scans';
+import { deepScan } from './scanjob';
+import { confirmed } from './scoring';
+import { isEmail, personName } from './target';
+import type { User } from './session';
+
+type PurchaseRow = {
+  id: string;
+  user_id: string;
+  scan_id: string | null;
+  kind: 'checkout' | 'upsell';
+  items: Sku[] | string;
+  stripe_payment_intent_id: string | null;
+  stripe_subscription_id: string | null;
+  status: string;
+  amount: number;
+  currency: string;
+  refunded_at: string | null;
+};
+
+const parseItems = (i: Sku[] | string): Sku[] => (typeof i === 'string' ? JSON.parse(i) : i);
+const idOf = (x: string | { id: string } | null | undefined) => (x == null ? null : typeof x === 'string' ? x : x.id);
+
+function clientSecretOf(sub: Stripe.Subscription): string | null {
+  const inv = sub.latest_invoice as Stripe.Invoice | null;
+  return inv?.confirmation_secret?.client_secret ?? null;
+}
+
+/** The renewal terms exactly as charged — stored with the purchase as the buyer's consent record. */
+export const consentText = (today = new Date()) => renewalTerms({ renewsOn: renewalDate(today), descriptor: statementDescriptor() });
+
+/**
+ * The terms the buyer saw, if they are the ones we are about to charge — otherwise null (never charge on those).
+ * The renewal date is written in the buyer's time zone, so "today" may be a day off from the server's.
+ */
+export function agreedTerms(shown: unknown): string | null {
+  const now = Date.now();
+  return [0, -1, 1].map((days) => consentText(new Date(now + days * 86_400_000))).find((t) => t === shown) ?? null;
+}
+
+const NOT_CONFIRMED = 'The price could not be confirmed, so nothing was charged. Please try again later.';
+
+/** Paywall checkout: one yearly subscription with one line, at the one price. No coupons, no schedule, no add-ons. */
+export async function createCheckout(opts: { scan: ScanRow; user: User; consent: string; consentIp?: string; email?: string | null }) {
+  const { scan, user, consent } = opts;
+  const items: Sku[] = ['basic_year'];
+  const { amount } = YEARLY;
+  const price = await yearlyPriceId().catch((e) => {
+    console.error('[checkout]', String(e));
+    throw new Error(NOT_CONFIRMED);
+  });
+  const customer = await ensureCustomer(user, opts.email);
+  const purchaseId = id('pur');
+  const s = stripe();
+
+  const sub = await s.subscriptions.create({
+    customer,
+    items: [{ price, quantity: 1 }],
+    payment_behavior: 'default_incomplete',
+    // Card only (Apple Pay and Google Pay are cards). Same as allowedPaymentMethodTypes in Paywall.tsx, and keeps Link out of the checkout.
+    payment_settings: { save_default_payment_method: 'on_subscription', payment_method_types: ['card'] },
+    expand: ['latest_invoice.confirmation_secret'],
+    metadata: { purchase_id: purchaseId, scan_id: scan.id, user_id: user.id, items: items.join(',') },
+  });
+  // The invoice must be exactly the price on screen. If anything in Stripe changes it (a customer discount, tax), stop before anyone pays.
+  // (total, not amount_due: a customer's credit balance may lower what is due.)
+  const invoice = sub.latest_invoice as Stripe.Invoice | null;
+  if (invoice?.total !== amount || invoice.currency !== YEARLY.currency) {
+    console.error(`[checkout] Stripe invoice is ${invoice?.total} ${invoice?.currency}, expected ${amount} ${YEARLY.currency}`);
+    await s.subscriptions.cancel(sub.id).catch(() => {});
+    throw new Error(NOT_CONFIRMED);
+  }
+  await q(
+    `insert into purchases (id, user_id, scan_id, kind, items, amount, currency, stripe_subscription_id, status, consent_text, consent_at, consent_ip)
+     values ($1,$2,$3,'checkout',$4::jsonb,$5,$6,$7,'pending',$8,now(),$9)`,
+    [purchaseId, user.id, scan.id, JSON.stringify(items), amount, CURRENCY, sub.id, consent, opts.consentIp ?? null],
+  );
+  const clientSecret = clientSecretOf(sub);
+  if (!clientSecret) throw new Error('Subscription has no payment to confirm');
+  return { purchaseId, clientSecret, amount };
+}
+
+async function upsertSubscription(sub: Stripe.Subscription, userId: string, scanId: string | null, sku: Sku) {
+  const end = sub.items.data[0]?.current_period_end;
+  await q(
+    `insert into subscriptions (stripe_subscription_id, user_id, scan_id, sku, status, current_period_end, cancel_at_period_end)
+     values ($1,$2,$3,$4,$5,to_timestamp($6),$7)
+     on conflict (stripe_subscription_id) do update set sku = excluded.sku, status = excluded.status,
+       current_period_end = excluded.current_period_end, cancel_at_period_end = excluded.cancel_at_period_end`,
+    [sub.id, userId, scanId, sku, sub.status, end ?? null, sub.cancel_at_period_end],
+  );
+}
+
+export type SettleResult = { status: 'paid' | 'pending' | 'unknown' | 'mismatch' | 'refunded'; refunded?: boolean };
+
+/** The Plus prices sold before. Today's "selfscan_basic_year_…" is not one of them. */
+const isPlusPrice = (price: Stripe.Price | null | undefined) => /^selfscan_plus(_year)?_/.test(price?.lookup_key ?? '');
+
+/**
+ * Verifies a purchase with Stripe and grants it. Idempotent and safe to call concurrently — from the client
+ * right after confirmation, from the webhook and from the report page.
+ *
+ * One caller at a time holds a short lease (status 'settling'); every side effect is idempotent and the final
+ * status is written last. If anything throws (Stripe hiccup, restart), the lease expires and the next caller
+ * redoes the work — so a refund that failed is retried instead of silently skipped.
+ *
+ * The name on the card never matters: a paid checkout always unlocks its report. No receipt is emailed by the app.
+ */
+export async function settlePurchase(purchaseId: string): Promise<SettleResult> {
+  const p = await q1<PurchaseRow>('select * from purchases where id = $1', [purchaseId]);
+  if (!p) return { status: 'unknown' };
+  if (p.status === 'paid') return { status: 'paid', refunded: !!p.refunded_at };
+  if (p.status === 'refunded_mismatch') return { status: 'mismatch', refunded: true };
+  if (p.status === 'refunded' || p.status === 'disputed' || p.status === 'abandoned') return { status: 'refunded' };
+  const s = stripe();
+  const items = parseItems(p.items);
+
+  // 1) Read-only: is it really paid?
+  let paymentIntentId = p.stripe_payment_intent_id;
+  let paymentMethodId: string | null = null;
+  let customerId: string | null = null;
+  let subscription: Stripe.Subscription | null = null;
+
+  if (p.stripe_subscription_id) {
+    const sub = await s.subscriptions.retrieve(p.stripe_subscription_id, { expand: ['latest_invoice'] });
+    subscription = sub;
+    let paid = sub.status === 'active' || sub.status === 'trialing';
+    // A checkout counts as paid by its first invoice — also after we cancelled it to refund,
+    // so a refund that failed halfway is retried instead of the purchase getting stuck as "pending".
+    const firstInvoice = typeof sub.latest_invoice === 'object' ? sub.latest_invoice : null;
+    if (!paid && p.kind === 'checkout' && firstInvoice?.status === 'paid' && firstInvoice.billing_reason === 'subscription_create') paid = true;
+    // Upgrades are no longer sold; this settles one that was still open. It only counts once Stripe has applied it (pending_if_incomplete keeps the old price until paid).
+    if (p.kind === 'upsell' && items.includes('plus')) paid = paid && !sub.pending_update && isPlusPrice(sub.items.data[0]?.price);
+    if (!paid) return { status: 'pending' };
+    paymentMethodId = idOf(sub.default_payment_method as any);
+    customerId = idOf(sub.customer as any);
+    const invId = typeof sub.latest_invoice === 'string' ? sub.latest_invoice : sub.latest_invoice?.id;
+    if (!paymentIntentId && invId) {
+      const pays = await s.invoicePayments.list({ invoice: invId, limit: 1 });
+      paymentIntentId = idOf(pays.data[0]?.payment?.payment_intent as any);
+    }
+  } else if (paymentIntentId) {
+    const pi = await s.paymentIntents.retrieve(paymentIntentId);
+    if (pi.status !== 'succeeded') return { status: 'pending' };
+    paymentMethodId = idOf(pi.payment_method as any);
+    customerId = idOf(pi.customer as any);
+  } else return { status: 'pending' };
+  if (!paymentMethodId && paymentIntentId) {
+    paymentMethodId = idOf((await s.paymentIntents.retrieve(paymentIntentId)).payment_method as any);
+  }
+
+  // 2) Take the lease.
+  const got = await q(
+    `update purchases set status = 'settling', settle_at = now()
+      where id = $1 and (status = 'pending' or (status = 'settling' and settle_at < now() - interval '2 minutes')) returning id`,
+    [p.id],
+  );
+  if (!got.length) {
+    const cur = await q1<{ status: string; refunded_at: string | null }>('select status, refunded_at from purchases where id = $1', [p.id]);
+    if (cur?.status === 'paid') return { status: 'paid', refunded: !!cur.refunded_at };
+    if (cur?.status === 'refunded_mismatch') return { status: 'mismatch', refunded: true };
+    return { status: 'pending' }; // someone else is settling it right now — the client polls
+  }
+
+  try {
+    return await grant({ p, items, subscription, paymentIntentId, paymentMethodId, customerId });
+  } catch (e) {
+    await q(`update purchases set status = 'pending' where id = $1 and status = 'settling'`, [p.id]);
+    throw e;
+  }
+}
+
+/** Cancels the subscription (no further charges) and refunds the payment. Both idempotent; errors propagate. */
+export async function cancelAndRefund(p: { id: string; stripe_subscription_id: string | null }, paymentIntentId: string | null, rule: string) {
+  const s = stripe();
+  if (p.stripe_subscription_id) {
+    const cur = await s.subscriptions.retrieve(p.stripe_subscription_id);
+    const done = cur.status === 'canceled' || cur.status === 'incomplete_expired' ? cur : await s.subscriptions.cancel(cur.id);
+    await syncSubscription(done);
+  }
+  if (!paymentIntentId) throw new Error(`refund ${p.id}: no payment intent found`);
+  try {
+    await s.refunds.create(
+      { payment_intent: paymentIntentId, reason: 'requested_by_customer', metadata: { purchase_id: p.id, rule } },
+      { idempotencyKey: `refund:${p.id}` },
+    );
+  } catch (e: any) {
+    if (e?.code !== 'charge_already_refunded') throw e;
+  }
+}
+
+async function grant(c: {
+  p: PurchaseRow;
+  items: Sku[];
+  subscription: Stripe.Subscription | null;
+  paymentIntentId: string | null;
+  paymentMethodId: string | null;
+  customerId: string | null;
+}): Promise<SettleResult> {
+  const { p, items, subscription, paymentIntentId, paymentMethodId, customerId } = c;
+  const s = stripe();
+
+  if (subscription) await upsertSubscription(subscription, p.user_id, p.scan_id, (items.find((i) => i !== 'deep_read') ?? 'basic_year') as Sku);
+  // Saved card = default for one-click upsells.
+  if (customerId && paymentMethodId) {
+    await s.customers.update(customerId, { invoice_settings: { default_payment_method: paymentMethodId } }).catch(() => {});
+  }
+
+  let refunded = false;
+  let payerName: string | null = null;
+
+  if (p.kind === 'checkout') {
+    const pm = paymentMethodId ? await s.paymentMethods.retrieve(paymentMethodId).catch(() => null) : null;
+    payerName = pm?.billing_details?.name?.trim() || null;
+    const payerEmail = pm?.billing_details?.email?.trim().toLowerCase() || null;
+    const scan = p.scan_id ? await q1<ScanRow>('select * from scans where id = $1', [p.scan_id]) : null;
+
+    // The account goes by the person the report is about, so later scans of the same name stay covered when a partner's or a
+    // company card paid. An email scan has no such name: there it is the payer's.
+    const nameOnFile = scan && !isEmail(scan.name) ? scan.name : (payerName ?? (scan ? personName(scan.name) : null));
+    const userRow = await q1<{ email: string | null }>(
+      'update users set name = coalesce($2, name), email = coalesce(email, $3) where id = $1 returning email',
+      [p.user_id, nameOnFile, payerEmail ?? scan?.contact_email ?? null],
+    );
+    const email = userRow?.email ?? null;
+    // Customers are created before we know who they are: give Stripe the email + the name on the card.
+    const billingName = payerName ?? nameOnFile;
+    if (customerId && (email || billingName)) {
+      await s.customers.update(customerId, { ...(email ? { email } : {}), ...(billingName ? { name: billingName } : {}) }).catch(() => {});
+    }
+    if (p.scan_id) await q(`delete from emails where scan_id = $1 and sent_at is null`, [p.scan_id]);
+
+    if (scan) {
+      // What they paid for: the Deep Archive & Image Scan. If the complete report still has fewer than 5 findings,
+      // the payment goes back automatically and the report stays open (said at the checkout and in the terms).
+      await deepScan(scan);
+      // Possible matches may be someone else's pages, and a directory nothing was matched on is no finding: neither ever costs the buyer this refund.
+      const findings = confirmed(await getFindings(scan));
+      if (findings.length < THRESHOLDS.refundBelowFindings) {
+        await cancelAndRefund(p, paymentIntentId, 'under_5_findings');
+        refunded = true;
+      }
+      // Data minimisation: the person is known now — drop what we found about the other people with this name.
+      if (scan.chosen_candidate_id && scan.chosen_candidate_id !== 'none') {
+        await q(`delete from findings where scan_id = $1 and candidate_id is not null and candidate_id <> $2`, [scan.id, scan.chosen_candidate_id]);
+        await q(`delete from candidates where scan_id = $1 and id <> $2`, [scan.id, scan.chosen_candidate_id]);
+      }
+    }
+  }
+
+  // Removal service: queue one request per data-broker listing.
+  if (p.scan_id && items.includes('removal')) {
+    await q(
+      `insert into removal_requests (id, user_id, finding_id, broker)
+       select 'rr_' || f.id, $1, f.id, f.source_name from findings f join scans s on s.id = f.scan_id
+        where f.scan_id = $2 and f.category = 'broker' and f.confidence is distinct from 'possible' and f.signal is distinct from 'coverage' and (f.candidate_id is null or f.candidate_id = s.chosen_candidate_id)
+       on conflict do nothing`,
+      [p.user_id, p.scan_id],
+    );
+  }
+
+  // Final status last.
+  await q(
+    `update purchases set status = 'paid', payer_name = coalesce($3, payer_name), refunded_at = case when $4 then now() else refunded_at end,
+            stripe_payment_intent_id = coalesce(stripe_payment_intent_id, $2) where id = $1`,
+    [p.id, paymentIntentId, payerName, refunded],
+  );
+
+  return { status: 'paid', refunded };
+}
+
+/** The one add-on sold after the purchase: the AI deep read. One payment on the saved card; it never touches the subscription. */
+export async function createDeepRead(opts: { scan: ScanRow; user: User }) {
+  const { scan, user } = opts;
+  if (!user.stripe_customer_id) throw new Error('No saved payment method');
+  const s = stripe();
+  const cust = (await s.customers.retrieve(user.stripe_customer_id)) as Stripe.Customer;
+  const pm = idOf(cust.invoice_settings?.default_payment_method as any);
+  if (!pm) throw new Error('No saved payment method');
+  // The same offer already bought, or started seconds ago (double tap) → return that instead of charging again.
+  const recent = await q1<{ id: string; status: string }>(
+    `select id, status from purchases where user_id = $1 and scan_id = $2 and kind = 'upsell' and items @> $3::jsonb
+       and (status = 'paid' or (status in ('pending','settling') and created_at > now() - interval '2 minutes')) order by created_at desc limit 1`,
+    [user.id, scan.id, JSON.stringify(['deep_read'])],
+  );
+  if (recent) return { purchaseId: recent.id, status: recent.status === 'paid' ? ('paid' as const) : ('pending' as const) };
+  const purchaseId = id('pur');
+  // One Stripe object per attempt (a retry after a decline must not get the cached decline back).
+  const idem = (suffix: string) => ({ idempotencyKey: `upsell:${purchaseId}:${suffix}` });
+
+  const pi = await s.paymentIntents.create({
+    amount: PRICES.deep_read,
+    currency: CURRENCY,
+    customer: user.stripe_customer_id,
+    payment_method: pm,
+    confirm: true, // on-session: the customer is right here tapping the button (3-D Secure handled in the browser)
+    // Not limited to cards: it charges the saved method without a payment form, and an earlier buyer's may be a Link one.
+    automatic_payment_methods: { enabled: true, allow_redirects: 'never' },
+    description: 'AI deep read',
+    statement_descriptor_suffix: statementDescriptor().slice(0, 22),
+    metadata: { purchase_id: purchaseId, scan_id: scan.id, user_id: user.id, items: 'deep_read' },
+  }, idem('pi')).catch((e: any) => e?.raw?.payment_intent as Stripe.PaymentIntent | undefined);
+  if (!pi) throw new Error('Payment failed');
+  await q(
+    `insert into purchases (id, user_id, scan_id, kind, items, amount, currency, stripe_payment_intent_id, status)
+     values ($1,$2,$3,'upsell','["deep_read"]'::jsonb,$4,$5,$6,'pending')`,
+    [purchaseId, user.id, scan.id, PRICES.deep_read, CURRENCY, pi.id],
+  );
+  if (pi.status === 'succeeded') {
+    await settlePurchase(purchaseId);
+    return { purchaseId, status: 'paid' as const };
+  }
+  return { purchaseId, status: 'requires_action' as const, clientSecret: pi.client_secret };
+}
+
+/**
+ * Mirrors a subscription from Stripe. Always re-reads it (webhook payloads can be stale, out of order or on an
+ * older API version) and takes the plan from the price, so portal changes and cancel dates are right too.
+ */
+export async function syncSubscription(subOrId: Stripe.Subscription | string) {
+  const id = typeof subOrId === 'string' ? subOrId : subOrId.id;
+  const row = await q1<{ user_id: string }>('select user_id from subscriptions where stripe_subscription_id = $1', [id]);
+  if (!row) return;
+  const sub = await stripe().subscriptions.retrieve(id);
+  const item = sub.items.data[0];
+  const sku = /^selfscan_(plus_year|plus|basic_year|basic|removal)_/.exec(item?.price?.lookup_key ?? '')?.[1] ?? null;
+  await q(
+    `update subscriptions set status = $2, current_period_end = to_timestamp($3), cancel_at_period_end = $4,
+            cancel_at = to_timestamp($5), sku = coalesce($6, sku) where stripe_subscription_id = $1`,
+    [sub.id, sub.status, item?.current_period_end ?? null, sub.cancel_at_period_end, sub.cancel_at ?? null, sku],
+  );
+}
+
+/** The subscription a payment belongs to (first payment or renewal), via its invoice. */
+export async function subscriptionForPayment(paymentIntentId: string): Promise<{ subscriptionId: string | null; billingReason: string | null }> {
+  const s = stripe();
+  const list = await s.invoicePayments.list({ payment: { type: 'payment_intent', payment_intent: paymentIntentId }, limit: 1 });
+  const invRef = list.data[0]?.invoice;
+  const invId = typeof invRef === 'string' ? invRef : invRef?.id;
+  if (!invId) return { subscriptionId: null, billingReason: null };
+  const inv = await s.invoices.retrieve(invId);
+  const subRef = inv.parent?.subscription_details?.subscription;
+  return { subscriptionId: typeof subRef === 'string' ? subRef : (subRef?.id ?? null), billingReason: inv.billing_reason ?? null };
+}
+
+/** Stops a subscription now (no more charges). No-op if it already ended. */
+export async function cancelNow(subscriptionId: string) {
+  const s = stripe();
+  const cur = await s.subscriptions.retrieve(subscriptionId);
+  if (cur.status !== 'canceled' && cur.status !== 'incomplete_expired') await s.subscriptions.cancel(cur.id);
+  await syncSubscription(cur.id);
+}

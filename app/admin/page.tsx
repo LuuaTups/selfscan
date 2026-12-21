@@ -1,0 +1,192 @@
+import { notFound } from 'next/navigation';
+import { timingSafeEqual } from 'node:crypto';
+import { q } from '@/lib/db';
+import { money, PRICES, CURRENCY } from '@/lib/config';
+
+export const metadata = { title: 'Stats', robots: { index: false, follow: false } };
+export const dynamic = 'force-dynamic';
+
+// Funnel + money dashboard. Open with /admin?key=ADMIN_KEY (from .env.production).
+
+function authorized(key: string | undefined) {
+  const real = process.env.ADMIN_KEY;
+  if (!real || !key || key.length !== real.length) return false;
+  return timingSafeEqual(Buffer.from(key), Buffer.from(real));
+}
+
+type Row = Record<string, string | number | null>;
+const n = (v: unknown) => Number(v ?? 0);
+const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : '–');
+
+export default async function Admin({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const sp = await searchParams;
+  if (!authorized(sp.key)) notFound();
+  const days = Math.min(90, Math.max(1, Number(sp.days ?? 7)));
+  const since = `now() - interval '${days} days'`;
+
+  const [funnel] = await q<Row>(`
+    select
+      (select count(*) from scans where created_at > ${since}) as scans,
+      (select count(*) from scans s where created_at > ${since} and status = 'done' and exists (select 1 from findings f where f.scan_id = s.id and f.signal is distinct from 'coverage')) as with_results,
+      (select count(distinct scan_id) from events where created_at > ${since} and name = 'screen_view' and props->>'screen' = 'results') as teaser,
+      (select count(distinct scan_id) from events where created_at > ${since} and name = 'paywall_view') as paywall,
+      (select count(distinct scan_id) from events where created_at > ${since} and name = 'checkout_start') as checkout,
+      (select count(*) from purchases where created_at > ${since} and kind = 'checkout' and status = 'paid') as buyers,
+      (select coalesce(sum(amount),0) from purchases where created_at > ${since} and status = 'paid' and refunded_at is null) as revenue,
+      (select coalesce(sum(amount),0) from purchases where created_at > ${since} and kind = 'upsell' and status = 'paid') as upsell_revenue,
+      (select count(*) from purchases where created_at > ${since} and (refunded_at is not null)) as refunds,
+      (select count(*) from purchases where created_at > ${since} and status = 'refunded_mismatch') as name_mismatch,
+      (select count(*) from purchases where created_at > ${since} and status = 'disputed') as disputes,
+      (select count(*) from scans where created_at > ${since} and contact_email is not null) as emails,
+      (select count(*) from events where created_at > ${since} and name = 'exit_offer_view') as exit_offers
+  `);
+
+  const subs = await q<Row>(`select sku, count(*) as n, count(*) filter (where cancel_at_period_end) as cancelling from subscriptions where status in ('active','trialing','past_due') group by sku order by sku`);
+  // Yearly plans count as 1/12 per month.
+  const mrr = subs.reduce((a, s) => a + (n(s.n) * (PRICES[s.sku as 'basic'] ?? 0)) / (String(s.sku).endsWith('_year') ? 12 : 1), 0);
+
+  const byHook = await q<Row>(`
+    select coalesce(s.hook, '(none)') as hook, count(*) as scans,
+      count(distinct p.scan_id) filter (where p.kind = 'checkout' and p.status = 'paid') as buyers,
+      coalesce(sum(p.amount) filter (where p.status = 'paid' and p.refunded_at is null), 0) as revenue
+    from scans s left join purchases p on p.scan_id = s.id
+    where s.created_at > ${since} group by 1 order by scans desc`);
+
+  const byVariant = await q<Row>(`
+    select k as flag, v as variant,
+      count(distinct scan_id) filter (where name = 'paywall_view') as paywall,
+      count(distinct scan_id) filter (where name = 'purchase') as buyers
+    from events, jsonb_each_text(coalesce(flags, '{}'::jsonb)) as f(k, v)
+    where created_at > ${since} and name in ('paywall_view','purchase')
+    group by 1, 2 order by 1, 2`);
+
+  const plans = await q<Row>(`
+    select items::text as items, count(*) as n, sum(amount) as amount from purchases
+    where created_at > ${since} and kind = 'checkout' and status = 'paid' group by 1 order by n desc`);
+
+  const recent = await q<Row>(`
+    select p.created_at, p.kind, p.items::text as items, p.amount, p.status, p.refunded_at, s.hook
+    from purchases p left join scans s on s.id = p.scan_id order by p.created_at desc limit 25`);
+
+  const f = funnel ?? {};
+  const steps: [string, number][] = [
+    ['Scans started', n(f.scans)],
+    ['Scans with results', n(f.with_results)],
+    ['Saw teaser', n(f.teaser)],
+    ['Opened paywall', n(f.paywall)],
+    ['Started checkout', n(f.checkout)],
+    ['Paid', n(f.buyers)],
+  ];
+
+  const card = 'card p-4';
+  const th = 'py-1.5 pr-3 text-left text-[12px] font-semibold text-mute';
+  const td = 'py-1.5 pr-3 num text-[13px]';
+
+  return (
+    <div className="mx-auto max-w-[860px] py-8 text-ink">
+      <div className="flex items-baseline justify-between">
+        <h1 className="text-2xl font-medium">Stats</h1>
+        <div className="flex gap-2 text-sm">
+          {[1, 7, 30].map((d) => (
+            <a key={d} href={`/admin?key=${encodeURIComponent(sp.key!)}&days=${d}`} className={`rounded-lg px-2.5 py-1 ${d === days ? 'bg-accent text-accent-ink' : 'bg-surface'}`}>
+              {d === 1 ? '24 h' : `${d} d`}
+            </a>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <div className={card}><p className="text-xs text-mute">Revenue (net)</p><p className="num text-2xl font-medium">{money(n(f.revenue))}</p></div>
+        <div className={card}><p className="text-xs text-mute">Active MRR ≈</p><p className="num text-2xl font-medium">{money(mrr)}</p></div>
+        <div className={card}><p className="text-xs text-mute">Revenue / scan</p><p className="num text-2xl font-medium">{n(f.scans) ? money(Math.round(n(f.revenue) / n(f.scans))) : '–'}</p></div>
+        <div className={card}><p className="text-xs text-mute">Upsell revenue</p><p className="num text-2xl font-medium">{money(n(f.upsell_revenue))}</p></div>
+      </div>
+
+      <section className={`${card} mt-3`}>
+        <h2 className="font-medium">Funnel ({days === 1 ? '24 h' : `${days} days`})</h2>
+        <table className="mt-2 w-full">
+          <tbody>
+            {steps.map(([label, v], i) => (
+              <tr key={label} className="border-t border-line first:border-0">
+                <td className={td}>{label}</td>
+                <td className={`${td} text-right font-medium`}>{v}</td>
+                <td className={`${td} text-right text-mute`}>{i ? pct(v, steps[i - 1][1]) : ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-2 text-[12px] text-mute">
+          Scan → paid: <b className="text-ink">{pct(n(f.buyers), n(f.scans))}</b> · emails captured {n(f.emails)} · exit offers shown {n(f.exit_offers)} · refunds {n(f.refunds)} · name-mismatch refunds {n(f.name_mismatch)} ·{' '}
+          <b className={n(f.disputes) > 0 ? 'text-danger-ink' : 'text-ink'}>disputes {n(f.disputes)}</b> (keep under 0.5% of payments)
+        </p>
+      </section>
+
+      <section className={`${card} mt-3`}>
+        <h2 className="font-medium">By ad angle (?hook=)</h2>
+        <table className="mt-2 w-full">
+          <thead><tr><th className={th}>Hook</th><th className={th}>Scans</th><th className={th}>Paid</th><th className={th}>Conv.</th><th className={th}>Revenue</th></tr></thead>
+          <tbody>
+            {byHook.map((r) => (
+              <tr key={String(r.hook)} className="border-t border-line">
+                <td className={td}>{r.hook}</td><td className={td}>{n(r.scans)}</td><td className={td}>{n(r.buyers)}</td>
+                <td className={td}>{pct(n(r.buyers), n(r.scans))}</td><td className={td}>{money(n(r.revenue))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className={`${card} mt-3`}>
+        <h2 className="font-medium">A/B variants</h2>
+        <table className="mt-2 w-full">
+          <thead><tr><th className={th}>Flag</th><th className={th}>Variant</th><th className={th}>Paywall</th><th className={th}>Paid</th><th className={th}>Conv.</th></tr></thead>
+          <tbody>
+            {byVariant.map((r) => (
+              <tr key={`${r.flag}-${r.variant}`} className="border-t border-line">
+                <td className={td}>{r.flag}</td><td className={td}>{r.variant}</td><td className={td}>{n(r.paywall)}</td><td className={td}>{n(r.buyers)}</td>
+                <td className={td}>{pct(n(r.buyers), n(r.paywall))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className={`${card} mt-3`}>
+        <h2 className="font-medium">Subscriptions</h2>
+        <table className="mt-2 w-full">
+          <thead><tr><th className={th}>Plan</th><th className={th}>Active</th><th className={th}>Cancelling</th></tr></thead>
+          <tbody>
+            {subs.map((s) => (
+              <tr key={String(s.sku)} className="border-t border-line"><td className={td}>{s.sku}</td><td className={td}>{n(s.n)}</td><td className={td}>{n(s.cancelling)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+        <h3 className="mt-3 text-sm font-medium">What people bought</h3>
+        <table className="mt-1 w-full">
+          <tbody>
+            {plans.map((r) => (
+              <tr key={String(r.items)} className="border-t border-line"><td className={td}>{String(r.items).replace(/[\[\]"]/g, '')}</td><td className={td}>{n(r.n)}×</td><td className={td}>{money(n(r.amount))}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className={`${card} mt-3`}>
+        <h2 className="font-medium">Latest payments</h2>
+        <table className="mt-2 w-full">
+          <tbody>
+            {recent.map((r, i) => (
+              <tr key={i} className="border-t border-line">
+                <td className={td}>{new Date(String(r.created_at)).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
+                <td className={td}>{String(r.items).replace(/[\[\]"]/g, '')}</td>
+                <td className={td}>{money(n(r.amount), CURRENCY)}</td>
+                <td className={`${td} ${r.status === 'paid' && !r.refunded_at ? 'text-positive' : 'text-mute'}`}>{r.refunded_at ? 'refunded' : r.status}</td>
+                <td className={`${td} text-mute`}>{r.hook ?? ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  );
+}

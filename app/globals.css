@@ -1,0 +1,677 @@
+@import 'tailwindcss';
+
+/* Obsidian Dossier: flat #111217 canvas, 1px rules, no glows or gradients. Silver actions, crimson = data brokers and scores from 60,
+   amber = public trails and scores 35-59, emerald = removed / protected / guaranteed. On the results page crimson is also the one unlock action (.btn-danger); nothing else there is a crimson button. */
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+@theme {
+  --color-bg: #111217;
+  --color-surface: #16181e;
+  --color-surface-2: #1b1d25;
+  --color-surface-3: #262933;
+  --color-line: rgba(223, 229, 235, 0.1);
+  --color-line-strong: rgba(223, 229, 235, 0.2);
+  --color-ink: #dfe5eb;
+  --color-silver: #dfe5eb;
+  --color-mute: #8e98a4;
+  --color-dim: #7f8996;        /* micro-labels only, never instructions or prices */
+  --color-accent: #dfe5eb;     /* primary action */
+  --color-accent-ink: #090a0e;
+  --color-positive: #2dd4a0;   /* removed / protected / verified states only */
+  --color-positive-ink: #34d399; /* emerald for small text and icons */
+  --color-danger: #ef233c;     /* data brokers, scores >= 60: fills, arcs, dots */
+  --color-danger-ink: #ff6470; /* the same for small text */
+  --color-warn: #d97706;       /* old accounts, photos, mentions, profiles, scores 35-59 */
+  --color-warn-ink: #fbbf24;
+  --color-vault: #16181e;      /* checkout only: the payment panel */
+  --color-vault-2: #1b1d25;    /* inputs inside it */
+  --color-vault-border: rgba(148, 163, 184, 0.26);
+  --color-trust: #38bdf8;      /* checkout only: focus and selection */
+  --color-redact: #050609;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --radius-2xl: 6px;
+  --radius-3xl: 6px;
+}
+
+html {
+  color-scheme: dark;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  overflow-wrap: break-word; /* fix steps contain bare URLs */
+  font-family: var(--font-sans);
+  font-size: 15px;
+  min-height: 100dvh;
+  overflow-x: clip; /* full-bleed layers; clip (not hidden) keeps the sticky header working */
+}
+
+h1,
+h2 {
+  text-wrap: balance;
+}
+
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+
+/* iOS zooms into inputs below 16px — keep every field at 16px+ */
+input,
+select,
+textarea {
+  font-size: max(16px, 1rem);
+}
+
+:focus-visible {
+  outline: 2px solid rgba(223, 229, 235, 0.7);
+  outline-offset: 2px;
+}
+
+/* Native disclosure triangles are replaced by our own chevrons */
+summary {
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+
+@layer components {
+  .card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-2xl);
+  }
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.4;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--color-dim);
+  }
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .display {
+    font-weight: 500;
+    letter-spacing: -0.035em;
+    line-height: 1.05;
+    color: var(--color-ink);
+  }
+  .display-hero {
+    font-size: clamp(2.5rem, 5.2vw, 4.5rem);
+    line-height: 1.03;
+  }
+  .display-hero-long {
+    font-size: clamp(2.25rem, 4.2vw, 3.5rem);
+    line-height: 1.05;
+  }
+  .display-section {
+    font-size: clamp(2.125rem, 4.2vw, 3.5rem);
+    line-height: 1.04;
+  }
+  .section-title {
+    font-size: clamp(1.75rem, 3.4vw, 2.75rem);
+    font-weight: 500;
+    letter-spacing: -0.03em;
+    line-height: 1.08;
+  }
+  /* 1px architectural rules */
+  .hairline-t {
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .hairline-b {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  /* Values a search result gives away, marked like a find-in-page hit */
+  .hit-broker,
+  .hit-trail {
+    border-radius: 3px;
+    padding: 0 3px;
+    margin: 0 -1px;
+    background: rgba(239, 35, 60, 0.16);
+    color: #ff8e97;
+    font-weight: 500;
+    white-space: nowrap;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+  .hit-trail {
+    background: rgba(217, 119, 6, 0.18);
+    color: var(--color-warn-ink);
+  }
+  .btn-primary {
+    display: flex;
+    min-height: 54px;
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border-radius: 6px;
+    padding: 0 20px;
+    background: var(--color-accent);
+    color: var(--color-accent-ink);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    transition: background 0.18s, transform 0.18s, opacity 0.18s;
+  }
+  .btn-primary:hover {
+    background: #ffffff;
+  }
+  .btn-primary:active {
+    transform: translateY(1px);
+  }
+  .btn-primary:disabled {
+    opacity: 0.5;
+  }
+  /* The unlock action on the results page. A shade under #EF233C, so white text stays readable on it. */
+  .btn-danger {
+    background: #dc1c35;
+    color: #ffffff;
+  }
+  .btn-danger:hover {
+    background: #ef233c;
+  }
+  /* Results: the figures at the top. A ledger split by 1px rules, the score first and largest.
+     Two columns on a phone (an odd last one takes the row), one row from 1024px. */
+  .figures {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-bottom: 1px solid var(--color-line-strong);
+  }
+  .figures > * {
+    border-top: 1px solid var(--color-line-strong);
+    padding: 14px 0 16px;
+  }
+  .figures > :first-child {
+    grid-column: 1 / -1;
+  }
+  .figures > :nth-child(odd):not(:first-child) {
+    border-left: 1px solid var(--color-line-strong);
+    padding-left: 16px;
+  }
+  .figures > :last-child:nth-child(even) {
+    grid-column: 1 / -1;
+  }
+  .figure {
+    display: block;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    font-size: 56px;
+    line-height: 0.9;
+    letter-spacing: -0.055em;
+  }
+  .figure-score {
+    font-size: 96px;
+  }
+  .figure-label {
+    display: block;
+    margin-top: 10px;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.3;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-mute);
+  }
+  @media (min-width: 640px) {
+    .figure { font-size: 76px; }
+    .figure-score { font-size: 128px; }
+  }
+  @media (min-width: 1024px) {
+    .figures {
+      grid-template-columns: 1.7fr repeat(var(--cols), minmax(0, 1fr));
+    }
+    .figures > *,
+    .figures > :nth-child(odd):not(:first-child) {
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      padding: 26px 16px 24px 24px;
+    }
+    .figures > :first-child,
+    .figures > :last-child:nth-child(even) {
+      grid-column: auto;
+    }
+    .figures > :first-child {
+      padding-left: 0;
+    }
+    .figures > :not(:first-child) {
+      border-left: 1px solid var(--color-line-strong);
+    }
+    .figure { font-size: 88px; }
+    .figure-score { font-size: 168px; }
+    .figure-label { margin-top: 16px; }
+  }
+  /* Evidence: open columns under a 1px rule, crimson when it is a leak or a broker listing */
+  .ev-card {
+    border-top: 1px solid var(--color-line-strong);
+    transition: border-color 0.2s;
+  }
+  .ev-card-hot {
+    border-color: var(--color-danger);
+  }
+  @media (hover: hover) {
+    .ev-card:hover {
+      border-color: var(--color-ink);
+    }
+  }
+  .ev-badge {
+    flex-shrink: 0;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .ev-badge-hot {
+    color: var(--color-danger-ink);
+  }
+  .ev-badge-warn,
+  .ev-badge-silver {
+    color: var(--color-mute);
+  }
+  .media-shade {
+    background: linear-gradient(180deg, transparent 60%, rgba(17, 18, 23, 0.85));
+  }
+  /* The checkout card */
+  .unlock-card {
+    border: 1px solid var(--color-danger);
+    background: var(--color-surface);
+  }
+  /* The bar along the bottom */
+  .unlock-bar {
+    border-top: 1px solid var(--color-danger);
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+    background: var(--color-bg);
+    transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s, visibility 0.35s;
+  }
+  .btn-ghost {
+    display: flex;
+    min-height: 48px;
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border-radius: 6px;
+    border: 1px solid var(--color-line-strong);
+    padding: 0 16px;
+    background: rgba(223, 229, 235, 0.03);
+    color: var(--color-silver);
+    font-size: 15px;
+    font-weight: 500;
+    transition: background 0.18s, border-color 0.18s;
+  }
+  .btn-ghost:hover {
+    background: rgba(223, 229, 235, 0.07);
+    border-color: rgba(223, 229, 235, 0.28);
+  }
+  .btn-ghost:disabled {
+    opacity: 0.5;
+  }
+  .field {
+    width: 100%;
+    border-radius: 6px;
+    border: 1px solid var(--color-line-strong);
+    background: var(--color-surface);
+    padding: 0 16px;
+    color: var(--color-ink);
+    transition: border-color 0.18s, box-shadow 0.18s;
+  }
+  .field::placeholder {
+    color: var(--color-mute);
+  }
+  .field:focus {
+    outline: none;
+    border-color: rgba(223, 229, 235, 0.5);
+    box-shadow: 0 0 0 4px rgba(223, 229, 235, 0.08);
+  }
+  /* Payment panel: set apart from the dossier by its own border */
+  .vault {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid var(--color-vault-border);
+    border-radius: 6px;
+    background: var(--color-vault);
+  }
+  .vault .field {
+    border-color: var(--color-vault-border);
+    background: var(--color-vault-2);
+  }
+  .vault .field:focus {
+    border-color: var(--color-trust);
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14);
+  }
+  .checkout :focus-visible {
+    outline-color: var(--color-trust);
+  }
+  .pill-positive,
+  .pill-warn,
+  .pill-muted {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid rgba(45, 212, 160, 0.35);
+    border-radius: 7px;
+    padding: 3px 7px;
+    /* Opaque underlay: the pill sits across the card's border */
+    background: linear-gradient(rgba(45, 212, 160, 0.14), rgba(45, 212, 160, 0.14)), var(--color-surface);
+    color: var(--color-positive-ink);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .pill-warn {
+    border-color: rgba(251, 191, 36, 0.35);
+    background: rgba(251, 191, 36, 0.1);
+    color: var(--color-warn-ink);
+  }
+  .pill-muted {
+    border-color: var(--color-line-strong);
+    background: rgba(223, 229, 235, 0.04);
+    color: var(--color-mute);
+  }
+  .link {
+    color: var(--color-silver);
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-color: rgba(223, 229, 235, 0.35);
+    text-underline-offset: 3px;
+  }
+  .link:hover {
+    color: #ffffff;
+    text-decoration-color: currentColor;
+  }
+  /* Classified bar: a solid block, never real or invented text underneath */
+  .redact {
+    display: inline-block;
+    height: 0.95em;
+    vertical-align: -0.12em;
+    border-radius: 3px;
+    background: var(--color-redact);
+    box-shadow: inset 0 0 0 1px rgba(223, 229, 235, 0.1);
+  }
+  .stamp {
+    display: inline-flex;
+    align-items: center;
+    border: 1.5px solid currentColor;
+    border-radius: 5px;
+    padding: 3px 8px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+  /* The hero's email field. From 640px it is one bar with the button; below that the field itself lights up. */
+  @media (min-width: 640px) {
+    .email-bar {
+      transition: border-color 0.2s;
+    }
+    .email-bar:focus-within {
+      border-color: var(--color-ink);
+    }
+  }
+  /* A real image from the scan, half hidden: lighter on a phone's small tiles, so a face still reads as a face. blur() is a filter, scale() a transform: in one `filter` the browser drops both and it shows sharp. */
+  .media-veil {
+    filter: blur(5px) contrast(1.06) brightness(0.88);
+    transform: scale(1.06);
+    transition: transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  @media (max-width: 639px) {
+    .media-veil {
+      filter: blur(3.5px) contrast(1.06) brightness(0.9);
+    }
+  }
+  .media-tile {
+    border: 1px solid var(--color-line-strong);
+    transition: border-color 0.2s;
+  }
+  @media (hover: hover) {
+    .media-tile:hover {
+      border-color: var(--color-ink);
+    }
+    .media-tile:hover .media-veil {
+      transform: scale(1.09);
+    }
+  }
+}
+
+/* Room for the unlock bar under the last line of the page, at every width */
+.pb-cta {
+  padding-bottom: calc(112px + env(safe-area-inset-bottom) + var(--consent-h, 0px));
+}
+
+.safe-bottom {
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.animate-rise {
+  animation: rise 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* Same entrance without the fade: the sealed rows sit under a mask and must be visible even if the animation never runs */
+@keyframes settle {
+  from { transform: translateY(8px); }
+  to { transform: none; }
+}
+.animate-settle {
+  animation: settle 0.38s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Tab panels: short and small, so switching feels instant */
+@keyframes tab-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.animate-tab {
+  animation: tab-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes sheet {
+  from { transform: translateY(110%); }
+  to { transform: none; }
+}
+.animate-sheet {
+  animation: sheet 0.36s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+/* The last row of the sealed list dims slightly to signal more below, on two-column screens only (phones show 4 sharp rows and a button) */
+@media (min-width: 768px) {
+  .fade-rows {
+    -webkit-mask-image: linear-gradient(180deg, #000 74%, rgba(0, 0, 0, 0.48) 100%);
+    mask-image: linear-gradient(180deg, #000 74%, rgba(0, 0, 0, 0.48) 100%);
+  }
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+.animate-pulse-dot {
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse-soft {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+.animate-pulse-soft {
+  animation: pulse-soft 2.4s ease-in-out infinite;
+}
+
+/* Score gauge: the number counts up and the arc fills, in CSS only (the real value is in the HTML). */
+@property --n {
+  syntax: '<integer>';
+  initial-value: 0;
+  inherits: false;
+}
+.gauge-count {
+  counter-reset: n var(--n);
+  font-variant-numeric: tabular-nums;
+  animation: gauge-count 1.3s cubic-bezier(0.2, 0.8, 0.3, 1) 0.15s both;
+}
+.gauge-count::after {
+  content: counter(n);
+}
+@keyframes gauge-count {
+  from { --n: 0; }
+}
+.gauge-arc {
+  animation: gauge-arc 1.3s cubic-bezier(0.2, 0.8, 0.3, 1) 0.15s both;
+}
+@keyframes gauge-arc {
+  from { stroke-dasharray: 0 100; }
+}
+
+/* Projected score in the removal plan: rolls to the new value when a row is ticked */
+.count-live {
+  counter-reset: n var(--n);
+  transition: --n 0.5s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.count-live::after {
+  content: counter(n);
+}
+
+/* Live scan radar */
+@keyframes radar {
+  to { transform: rotate(360deg); }
+}
+.radar-sweep {
+  transform-origin: 200px 200px;
+  animation: radar 5s linear infinite;
+  will-change: transform;
+}
+@keyframes ping-ring {
+  from { opacity: 0.9; transform: scale(1); }
+  to { opacity: 0; transform: scale(3.4); }
+}
+.ping-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  vector-effect: non-scaling-stroke;
+  animation: ping-ring 1.5s cubic-bezier(0.2, 0.6, 0.3, 1) 2 both;
+}
+.ping-ring-late {
+  animation-delay: 0.4s;
+}
+
+/* Declassify: SEALED lifts away, DECLASSIFIED lands, the black bars slide off */
+@keyframes unseal {
+  0%, 45% { opacity: 1; transform: rotate(-5deg) scale(1); }
+  60% { opacity: 1; transform: rotate(-5deg) scale(1.12); }
+  100% { opacity: 0; transform: rotate(-9deg) scale(1.5); visibility: hidden; }
+}
+.stamp-sealed {
+  animation: unseal 1.1s ease-in both;
+}
+@keyframes stamp-in {
+  0% { opacity: 0; transform: rotate(-5deg) scale(1.9); }
+  70% { opacity: 1; transform: rotate(-5deg) scale(0.95); }
+  100% { opacity: 1; transform: rotate(-5deg) scale(1); }
+}
+.stamp-open {
+  transform: rotate(-5deg);
+}
+.stamp-open-new {
+  animation: stamp-in 0.42s cubic-bezier(0.2, 0.8, 0.3, 1) 1s both;
+}
+@keyframes bar-off {
+  from { clip-path: inset(0 0 0 0); }
+  to { clip-path: inset(0 0 0 100%); visibility: hidden; }
+}
+.declassify {
+  position: relative;
+}
+.declassify::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: var(--color-redact);
+  box-shadow: inset 0 0 0 1px rgba(223, 229, 235, 0.1);
+  pointer-events: none;
+  animation: bar-off 0.55s cubic-bezier(0.7, 0, 0.2, 1) var(--bar-delay, 1.1s) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise, .animate-sheet, .animate-pulse-dot, .animate-pulse-soft, .gauge-count, .gauge-arc, .radar-sweep, .ping-ring, .stamp-open-new { animation: none; }
+  .count-live { transition: none; }
+  .animate-settle, .animate-tab { animation: none; }
+  .ping-ring, .stamp-sealed, .declassify::after { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .unlock-bar, .media-veil, .ev-card { transition: none; }
+  .media-tile:hover .media-veil { transform: scale(1.06); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .morph, .morph * { transition-duration: 0.01ms !important; transition-delay: 0s !important; }
+}
+
+/* Progress ring in the paid report */
+.ring-fill {
+  transition: stroke-dashoffset 0.6s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ring-fill { transition: none; }
+}
+
+/* Printed or saved as PDF: ink on white. The palette flips, so every component keeps its own styles. */
+@media print {
+  @page { margin: 14mm; }
+  :root {
+    --color-bg: #ffffff;
+    --color-surface: #ffffff;
+    --color-surface-2: #f6f7f9;
+    --color-surface-3: #e6e9ee;
+    --color-line: #dfe3e8;
+    --color-line-strong: #c3cad3;
+    --color-ink: #0f1318;
+    --color-silver: #2b323b;
+    --color-mute: #4d5763;
+    --color-dim: #5c6672;
+    --color-positive: #0b7a55;
+    --color-positive-ink: #0b7a55;
+    --color-danger: #c2162c;
+    --color-danger-ink: #b01226;
+    --color-warn: #8a5300;
+    --color-warn-ink: #8a5300;
+  }
+  html {
+    color-scheme: light;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    box-shadow: none !important;
+  }
+  body > header, footer, .declassify::after, .stamp-sealed { display: none !important; }
+  main { max-width: none !important; padding: 0 !important; }
+  .card { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+  .link { color: inherit; }
+}

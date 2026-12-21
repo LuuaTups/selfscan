@@ -1,0 +1,7 @@
+{
+  "crons": [
+    { "path": "/api/cron/recovery", "schedule": "*/15 * * * *" },
+    { "path": "/api/cron/monitor", "schedule": "17 3 * * *" },
+    { "path": "/api/cron/cleanup", "schedule": "43 2 * * *" }
+  ]
+}

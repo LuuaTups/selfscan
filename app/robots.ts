@@ -1,0 +1,6 @@
+import type { MetadataRoute } from 'next';
+import { APP_URL } from '@/lib/config';
+
+export default function robots(): MetadataRoute.Robots {
+  return { rules: [{ userAgent: '*', allow: ['/', '/what-does-the-internet-know-about-me', '/privacy', '/terms'], disallow: ['/s/', '/admin', '/api/', '/account', '/r/'] }], sitemap: `${APP_URL}/sitemap.xml` };
+}

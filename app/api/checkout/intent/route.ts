@@ -1,0 +1,69 @@
+import { NextResponse } from 'next/server';
+import { q, q1 } from '@/lib/db';
+import { loadScanApi, getEntitlement } from '@/lib/scans';
+import { agreedTerms, createCheckout, settlePurchase } from '@/lib/checkout';
+import { paymentsAllowed } from '@/lib/search';
+import { ensureUser } from '@/lib/session';
+import { track } from '@/lib/track';
+import { stripe } from '@/lib/stripe';
+import { isEmail, normalizeEmail } from '@/lib/target';
+import { allowAll, clientIp, HOUR } from '@/lib/ratelimit';
+
+const tooMany = () => NextResponse.json({ error: 'Too many payment attempts. Please wait a few minutes and try again.' }, { status: 429 });
+
+export async function POST(req: Request) {
+  // Card-testing guard: cheap subscriptions attract bots that try stolen cards one after another.
+  const ip = clientIp(req);
+  if (!allowAll([[`intent:ip:${ip}`, 12, HOUR], [`intent:ip10m:${ip}`, 5, 10 * 60_000]])) return tooMany();
+  const body = await req.json().catch(() => ({}));
+  const found = await loadScanApi(String(body.scanId ?? ''));
+  if (!found) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  const { scan, visitorId } = found;
+  if (!paymentsAllowed()) return NextResponse.json({ error: 'Payments are disabled while search runs on mock data.' }, { status: 403 });
+  if (!allowAll([[`intent:v:${visitorId}`, 8, HOUR]])) return tooMany();
+  // Auto-renewal consent (California ARL, card-network rules, TikTok's subscription policy): paying accepts the
+  // terms printed next to the pay buttons. The exact text is checked below, before anything is created in Stripe.
+  if (body.consent !== true) return NextResponse.json({ error: 'Please accept the subscription terms to continue.' }, { status: 400 });
+
+  const user = await ensureUser(visitorId);
+  const ent = await getEntitlement(scan, user);
+  if (ent.level === 'full') return NextResponse.json({ error: 'Already unlocked', unlocked: true }, { status: 409 });
+
+  // Earlier attempts for this report: if one went through, unlock instead of charging again;
+  // if not, retire its unfinished subscription so its payment form can't be reused.
+  const earlier = await q<{ id: string; stripe_subscription_id: string | null }>(
+    `select id, stripe_subscription_id from purchases
+      where user_id = $1 and scan_id = $2 and kind = 'checkout' and status in ('pending','settling') and created_at > now() - interval '1 day'`,
+    [user.id, scan.id],
+  );
+  for (const o of earlier) {
+    const r = await settlePurchase(o.id).catch(() => ({ status: 'pending' as const }));
+    if (r.status === 'paid') return NextResponse.json({ error: 'Already unlocked', unlocked: true }, { status: 409 });
+    if (!o.stripe_subscription_id) continue;
+    const sub = await stripe().subscriptions.retrieve(o.stripe_subscription_id);
+    // Paid but not granted yet (another request is finishing it): never take a second payment — wait for it.
+    if (['active', 'trialing', 'past_due'].includes(sub.status)) {
+      return NextResponse.json({ error: 'Your payment is being processed', processing: true, purchaseId: o.id }, { status: 409 });
+    }
+    if (sub.status === 'incomplete') {
+      await stripe().subscriptions.cancel(sub.id); // throws → no new checkout, the client shows an error
+      await q(`update purchases set status = 'abandoned' where id = $1 and status = 'pending'`, [o.id]);
+    }
+  }
+
+  // One plan at one price. A plan or offer in the request (an old tab, an old link) is ignored: it can't change what is charged.
+  // Store (and charge on) only the terms that were actually on screen.
+  const consent = agreedTerms(body.consentText);
+  if (!consent) return NextResponse.json({ error: 'The subscription terms were updated. Refresh the page and try again.' }, { status: 409 });
+  // What they typed at checkout, otherwise the address they scanned.
+  const typed = normalizeEmail(body.email);
+  const email = isEmail(typed) ? typed : (scan.contact_email ?? (isEmail(scan.name) ? scan.name : null));
+  try {
+    const r = await createCheckout({ scan, user, consent, consentIp: ip, email });
+    await track('checkout_start', { visitorId, userId: user.id, scanId: scan.id }, { plan: 'basic_year', amount: r.amount });
+    return NextResponse.json(r);
+  } catch (e: any) {
+    console.error('[checkout]', e);
+    return NextResponse.json({ error: e?.message ?? 'Payment could not start' }, { status: 500 });
+  }
+}

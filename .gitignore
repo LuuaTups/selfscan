@@ -1,0 +1,10 @@
+node_modules
+.next
+.env*.local
+.env
+.pglite
+next-env.d.ts
+*.tsbuildinfo
+.release
+.env.deploy
+.env.production

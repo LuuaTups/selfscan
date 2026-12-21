@@ -1,0 +1,183 @@
+import 'server-only';
+import { q, q1 } from './db';
+import { getSearchProvider } from './search';
+import { autoChooseCandidate, chooseCandidate, dropCoveredDirectories, getFindings, parseImages, type ScanRow } from './scans';
+import { exposureScore, isCoverage } from './scoring';
+import type { Candidate, Finding } from './search/types';
+import { track } from './track';
+
+// Runs a scan in the background and writes every event to the DB as it happens.
+// The SSE endpoint tails the DB, so refreshes/reconnects never restart or fake the scan.
+// (Long-running Node server assumed. On serverless, move this into a queue worker.)
+
+const g = globalThis as unknown as { __scanJobs?: Map<string, Promise<void>> };
+const jobs = (g.__scanJobs ??= new Map());
+
+export function isRunning(scanId: string) {
+  return jobs.has(scanId);
+}
+
+export function startScan(scan: ScanRow) {
+  if (jobs.has(scan.id)) return;
+  const job = run(scan)
+    .catch(async (e) => {
+      console.error('[scan] failed', scan.id, e);
+      const busy = String(e?.message) === 'SEARCH_UNAVAILABLE';
+      await q(`update scans set status = 'failed', fail_reason = $2 where id = $1`, [scan.id, busy ? 'busy' : 'error']);
+      if (busy) {
+        const { adminAlert } = await import('./alert');
+        await adminAlert('Search is failing', 'Every search backend failed (out of credits or down). Scans are failing — top up Tavily or add EXA_API_KEY. Failed scans with an email are retried automatically.');
+      }
+    })
+    .finally(() => jobs.delete(scan.id));
+  jobs.set(scan.id, job);
+}
+
+async function run(scan: ScanRow) {
+  const provider = getSearchProvider();
+  // Fresh start (also cleans up a run that died mid-way, e.g. server restart).
+  await q('delete from scan_sources where scan_id = $1', [scan.id]);
+  await q('delete from candidates where scan_id = $1', [scan.id]);
+  await q('delete from findings where scan_id = $1', [scan.id]);
+  await q(`update scans set status = 'scanning', provider = $2, progress_done = 0, progress_total = 0, discovered_images = '[]', deep_scanned_at = null, chosen_candidate_id = null, score = null where id = $1`, [scan.id, provider.id]);
+
+  const started = Date.now();
+  let seq = 0;
+  /** Without the directories nothing was matched on. */
+  const found = new Set<string>();
+  for await (const ev of provider.searchPerson({ name: scan.name, city: scan.city ?? undefined, extra: scan.extra ?? undefined })) {
+    switch (ev.type) {
+      case 'plan':
+        for (const s of ev.sources) {
+          await q(
+            `insert into scan_sources (scan_id, source_id, name, domain, status, seq) values ($1,$2,$3,$4,'queued',$5) on conflict do nothing`,
+            [scan.id, s.id, s.name, s.domain, seq++],
+          );
+        }
+        await q('update scans set progress_total = $2 where id = $1', [scan.id, ev.sources.length]);
+        break;
+      case 'source_start':
+        await q(
+          `insert into scan_sources (scan_id, source_id, name, domain, status, seq) values ($1,$2,$3,$4,'checking',$5)
+           on conflict (scan_id, source_id) do update set status = 'checking'`,
+          [scan.id, ev.source.id, ev.source.name, ev.source.domain, seq++],
+        );
+        break;
+      case 'source_done':
+        await q(`update scan_sources set status = 'done', hits = $3 where scan_id = $1 and source_id = $2`, [scan.id, ev.source.id, ev.hits]);
+        await q(
+          `update scans set progress_done = (select count(*) from scan_sources where scan_id = $1 and status = 'done') where id = $1`,
+          [scan.id],
+        );
+        break;
+      case 'candidate':
+        await q(
+          `insert into candidates (scan_id, id, name, location, headline, photo_url, sources) values ($1,$2,$3,$4,$5,$6,$7::jsonb)
+           on conflict (scan_id, id) do update set sources = excluded.sources, location = excluded.location, headline = excluded.headline`,
+          [scan.id, ev.candidate.id, ev.candidate.name, ev.candidate.location ?? null, ev.candidate.headline ?? null, ev.candidate.photoUrl ?? null, JSON.stringify(ev.candidate.sources)],
+        );
+        break;
+      case 'finding': {
+        const f = ev.finding;
+        await q(
+          `insert into findings (id, scan_id, candidate_id, category, source_name, source_domain, title, snippet, url, surprise, confidence, signal)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict (id) do update set candidate_id = excluded.candidate_id`,
+          [`${scan.id}_${f.id}`, scan.id, f.candidateId, f.category, f.sourceName, f.sourceDomain, f.title, f.snippet ?? null, f.url ?? null, f.surprise, f.confidence ?? null, f.signal ?? null],
+        );
+        if (!isCoverage(f)) found.add(f.id);
+        break;
+      }
+      case 'images':
+        await q('update scans set discovered_images = $2::jsonb where id = $1', [scan.id, JSON.stringify(parseImages(ev.urls))]);
+        break;
+      case 'done':
+        break;
+    }
+  }
+
+  // Candidates the provider announced only via findings still need a row.
+  await q(
+    `insert into candidates (scan_id, id, name) select distinct scan_id, candidate_id, $2 from findings
+      where scan_id = $1 and candidate_id is not null on conflict do nothing`,
+    [scan.id, scan.name],
+  );
+  const cands = await q<{ id: string }>('select id from candidates where scan_id = $1', [scan.id]);
+  // Several people: the strongest profile is chosen here, before the scan counts as done, so every way in lands on the results.
+  const fresh = cands.length ? await q1<ScanRow>('select * from scans where id = $1', [scan.id]) : null;
+  if (fresh && cands.length === 1) await chooseCandidate(fresh, cands[0].id);
+  else if (fresh) await autoChooseCandidate(fresh);
+  if (cands.length === 0) await q('update scans set score = 0 where id = $1', [scan.id]);
+
+  await q(`update scans set status = 'done', fail_reason = null, completed_at = now(), progress_done = progress_total where id = $1`, [scan.id]);
+  // A scan that failed while search was down and was retried: tell them it's ready.
+  if (scan.notify_ready && scan.contact_email) {
+    const { magicLink, sendEmail, savedEmail } = await import('./email');
+    const mail = savedEmail(scan.name, await magicLink(scan.id));
+    await sendEmail(scan.contact_email, `Your ${mail.subject.replace(/^Your /, '')} are ready`, mail.html).catch(() => false);
+    await q('update scans set notify_ready = false where id = $1', [scan.id]);
+  }
+  await track('scan_complete', { visitorId: scan.visitor_id, scanId: scan.id }, {
+    findings: found.size,
+    candidates: cands.length,
+    seconds: Math.round((Date.now() - started) / 1000),
+  });
+}
+
+/** Well inside the settle lease (2 minutes), so a slow search never holds up a paid report. */
+const DEEP_LIMIT_MS = 45_000;
+const MAX_STORED_IMAGES = 24;
+
+/**
+ * The Deep Archive & Image Scan the checkout sells: runs once, right after the payment, and adds what it finds to the
+ * report. Never throws: if search is down the report opens with what is there (and the "fewer than 5" refund still applies).
+ */
+export async function deepScan(scan: ScanRow): Promise<void> {
+  if (scan.deep_scanned_at) return;
+  const provider = getSearchProvider();
+  if (provider.isMock) return; // it would only invent the same results again
+  try {
+    const found = new Map<string, Finding>();
+    const people: Candidate[] = [];
+    let images: string[] = [];
+    const collect = (async () => {
+      for await (const ev of provider.searchPerson({ name: scan.name, city: scan.city ?? undefined, extra: scan.extra ?? undefined, deep: true })) {
+        if (ev.type === 'finding') found.set(ev.finding.id, ev.finding); // re-sent at the end with the person attached
+        else if (ev.type === 'candidate') people.push(ev.candidate);
+        else if (ev.type === 'images') images = ev.urls;
+      }
+    })();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([collect, new Promise((_, rej) => (timer = setTimeout(() => rej(new Error('deep scan timed out')), DEEP_LIMIT_MS)))]).finally(() => clearTimeout(timer));
+
+    // Candidate ids are numbered per run. With several people, only the one with the same headline and location is the chosen one.
+    const chosen = scan.chosen_candidate_id && scan.chosen_candidate_id !== 'none' ? scan.chosen_candidate_id : null;
+    const me = chosen ? await q1<{ headline: string | null; location: string | null }>('select headline, location from candidates where scan_id = $1 and id = $2', [scan.id, chosen]) : null;
+    const same = people.length === 1 ? people[0] : me?.headline ? people.find((p) => p.headline === me.headline && (p.location ?? null) === me.location) : undefined;
+    const mine = [...found.values()].filter((f) => f.candidateId === null || (chosen && f.candidateId === same?.id));
+
+    const key = (domain: string, title: string) => `${domain}|${title}`;
+    const stored = await q<{ source_domain: string; title: string; url: string | null }>('select source_domain, title, url from findings where scan_id = $1', [scan.id]);
+    const known = new Set(stored.flatMap((r) => [r.url ?? '', key(r.source_domain, r.title)]));
+    let added = 0;
+    for (const f of mine) {
+      const k = key(f.sourceDomain, f.title);
+      if (known.has(k) || (f.url && known.has(f.url))) continue;
+      known.add(k);
+      if (f.url) known.add(f.url);
+      await q(
+        `insert into findings (id, scan_id, candidate_id, category, source_name, source_domain, title, snippet, url, surprise, confidence, signal)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict (id) do nothing`,
+        [`${scan.id}_d${f.id}`, scan.id, f.candidateId ? chosen : null, f.category, f.sourceName, f.sourceDomain, f.title, f.snippet ?? null, f.url ?? null, f.surprise, f.confidence ?? null, f.signal ?? null],
+      );
+      if (!isCoverage(f)) added++;
+    }
+    await dropCoveredDirectories(scan.id);
+    const all = parseImages([...parseImages(scan.discovered_images), ...parseImages(images)]).slice(0, MAX_STORED_IMAGES);
+    await q('update scans set discovered_images = $2::jsonb, score = $3, deep_scanned_at = now() where id = $1', [scan.id, JSON.stringify(all), exposureScore(await getFindings(scan))]);
+    await track('deep_scan', { visitorId: scan.visitor_id, scanId: scan.id }, { added, images: all.length });
+  } catch (e) {
+    console.error('[deep scan]', scan.id, String(e));
+    const { adminAlert } = await import('./alert');
+    await adminAlert('A paid deep scan failed', `Scan ${scan.id}: ${String(e)}. The report was opened with the first scan's results.`).catch(() => {});
+  }
+}

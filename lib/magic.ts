@@ -1,0 +1,44 @@
+import 'server-only';
+import { SignJWT, jwtVerify } from 'jose';
+import { APP_URL } from './config';
+import { secret } from './session';
+
+// Signed links in emails. They work in any browser — people scan inside TikTok/Instagram but open email in Safari/Gmail.
+
+/**
+ * userId: only for links that go to the buyer (receipt, renewal, alerts). Those sign the buyer in.
+ * Links without it (e.g. "email me my results" before buying) only reopen the scan — never the paid report,
+ * so a mistyped email address can't hand someone else the full report later.
+ */
+export async function magicLink(scanId: string, next: 'results' | 'report' | 'account' = 'results', userId?: string) {
+  const token = await new SignJWT({ s: scanId, n: next, ...(userId ? { u: userId } : {}) })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt()
+    .setExpirationTime('35d')
+    .sign(secret());
+  return `${APP_URL}/r/${token}`;
+}
+
+export async function readMagicLink(token: string): Promise<{ scanId: string; next: string; userId: string | null } | null> {
+  try {
+    const { payload } = await jwtVerify(token, secret());
+    return typeof payload.s === 'string' ? { scanId: payload.s, next: String(payload.n ?? 'results'), userId: typeof payload.u === 'string' ? payload.u : null } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One-click unsubscribe from reminder emails (no login, any browser). */
+export async function unsubscribeLink(scanId: string) {
+  const token = await new SignJWT({ u: scanId }).setProtectedHeader({ alg: 'HS256' }).setIssuedAt().setExpirationTime('60d').sign(secret());
+  return `${APP_URL}/api/unsubscribe?t=${token}`;
+}
+
+export async function readUnsubscribe(token: string): Promise<string | null> {
+  try {
+    const { payload } = await jwtVerify(token, secret());
+    return typeof payload.u === 'string' ? payload.u : null;
+  } catch {
+    return null;
+  }
+}
