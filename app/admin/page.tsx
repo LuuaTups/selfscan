@@ -1,18 +1,12 @@
 import { notFound } from 'next/navigation';
-import { timingSafeEqual } from 'node:crypto';
 import { q } from '@/lib/db';
+import { adminAuthorized as authorized } from '@/lib/admin-auth';
 import { money, PRICES, CURRENCY } from '@/lib/config';
 
 export const metadata = { title: 'Stats', robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
 
 // Funnel + money dashboard. Open with /admin?key=ADMIN_KEY (from .env.production).
-
-function authorized(key: string | undefined) {
-  const real = process.env.ADMIN_KEY;
-  if (!real || !key || key.length !== real.length) return false;
-  return timingSafeEqual(Buffer.from(key), Buffer.from(real));
-}
 
 type Row = Record<string, string | number | null>;
 const n = (v: unknown) => Number(v ?? 0);
@@ -68,6 +62,15 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
     select p.created_at, p.kind, p.items::text as items, p.amount, p.status, p.refunded_at, s.hook
     from purchases p left join scans s on s.id = p.scan_id order by p.created_at desc limit 25`);
 
+  // Cancellation requests: every open one, then the latest done ones. Cancelled by hand in Stripe, then marked done here.
+  const cancelRequests = await q<Row>(`
+    (select id, created_at, email, stripe_subscription_id, stripe_customer_id, subscription_status, reason, status, source, done_at
+       from cancel_requests where status = 'open' order by created_at asc)
+    union all
+    (select id, created_at, email, stripe_subscription_id, stripe_customer_id, subscription_status, reason, status, source, done_at
+       from cancel_requests where status <> 'open' order by created_at desc limit 30)`);
+  const openRequests = cancelRequests.filter((r) => r.status === 'open').length;
+
   const f = funnel ?? {};
   const steps: [string, number][] = [
     ['Scans started', n(f.scans)],
@@ -101,6 +104,54 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
         <div className={card}><p className="text-xs text-mute">Revenue / scan</p><p className="num text-2xl font-medium">{n(f.scans) ? money(Math.round(n(f.revenue) / n(f.scans))) : '–'}</p></div>
         <div className={card}><p className="text-xs text-mute">Upsell revenue</p><p className="num text-2xl font-medium">{money(n(f.upsell_revenue))}</p></div>
       </div>
+
+      <section id="cancel-requests" className={`${card} mt-3 scroll-mt-4`}>
+        <h2 className="font-medium">
+          Cancellation requests · <span className={openRequests ? 'text-danger-ink' : 'text-mute'}>{openRequests} open</span>
+        </h2>
+        <p className="mt-1 text-[12px] text-mute">Cancel the subscription by hand in Stripe within 2 business days, then mark the request done. Marking done does not touch Stripe.</p>
+        {cancelRequests.length === 0 ? (
+          <p className="mt-2 text-[13px] text-mute">No requests yet.</p>
+        ) : (
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full min-w-[720px]">
+              <thead>
+                <tr><th className={th}>Received</th><th className={th}>Email</th><th className={th}>Subscription</th><th className={th}>Customer</th><th className={th}>Reason</th><th className={th}>Status</th><th className={th}></th></tr>
+              </thead>
+              <tbody>
+                {cancelRequests.map((r) => (
+                  <tr key={String(r.id)} className={`border-t border-line align-top ${r.status === 'open' ? '' : 'text-mute'}`}>
+                    <td className={td}>
+                      {new Date(String(r.created_at)).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} UTC
+                      <span className="block text-[11px] text-mute">{r.source ?? ''}</span>
+                    </td>
+                    <td className={`${td} [overflow-wrap:anywhere]`}>{r.email}</td>
+                    <td className={td}>
+                      {r.stripe_subscription_id ?? <span className="text-warn-ink">no match — check Stripe by email</span>}
+                      {r.subscription_status && <span className="block text-[11px] text-mute">{r.subscription_status}</span>}
+                    </td>
+                    <td className={td}>{r.stripe_customer_id ?? '—'}</td>
+                    <td className={`${td} max-w-[220px] whitespace-pre-wrap [overflow-wrap:anywhere]`}>{r.reason ?? '—'}</td>
+                    <td className={`${td} ${r.status === 'open' ? 'text-danger-ink' : ''}`}>
+                      {r.status}
+                      {r.done_at && <span className="block text-[11px] text-mute">{new Date(String(r.done_at)).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' })}</span>}
+                    </td>
+                    <td className={td}>
+                      {r.status === 'open' && (
+                        <form method="post" action="/api/admin/cancel-requests">
+                          <input type="hidden" name="key" value={sp.key} />
+                          <input type="hidden" name="id" value={String(r.id)} />
+                          <button type="submit" className="whitespace-nowrap rounded-lg bg-surface-3 px-2.5 py-1 text-[12px] text-ink hover:bg-surface-2">Mark done</button>
+                        </form>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       <section className={`${card} mt-3`}>
         <h2 className="font-medium">Funnel ({days === 1 ? '24 h' : `${days} days`})</h2>
