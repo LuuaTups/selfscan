@@ -223,7 +223,7 @@ export function BillingButton() {
 
 export function AccountActions({ signedIn }: { signedIn: boolean }) {
   const router = useRouter();
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<null | { cancelRequested: boolean }>(null);
   return (
     <section className="mt-10 space-y-3 border-t border-line pt-6">
       {signedIn && (
@@ -238,13 +238,16 @@ export function AccountActions({ signedIn }: { signedIn: boolean }) {
         </button>
       )}
       {done ? (
-        <p className="text-sm text-silver" role="status">Everything has been deleted.</p>
+        <p className="text-sm text-silver" role="status">
+          Everything has been deleted.
+          {done.cancelRequested && ' We have also received a cancellation request for your paid subscription: it will be cancelled within 2 business days and you won’t be charged again.'}
+        </p>
       ) : (
         <button
           onClick={async () => {
-            if (!confirm('Delete all your searches, results and your account? Active subscriptions are cancelled immediately. This cannot be undone.')) return;
-            await fetch('/api/account/delete', { method: 'POST' });
-            setDone(true);
+            if (!confirm('Delete all your searches, results and personal details? This cannot be undone. A paid subscription is not cancelled instantly: deleting your data sends us a cancellation request, and we cancel it within 2 business days. Your billing records are kept as required for accounting.')) return;
+            const r = await fetch('/api/account/delete', { method: 'POST' }).then((x) => x.json()).catch(() => null);
+            setDone({ cancelRequested: !!r?.cancelRequested });
             router.refresh();
           }}
           className="h-12 w-full rounded-xl border border-danger/50 text-[15px] font-medium text-danger-ink transition-colors hover:bg-danger/10"

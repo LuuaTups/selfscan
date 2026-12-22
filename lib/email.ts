@@ -202,3 +202,42 @@ export function unsubscribedPage() {
 <div style="font-family:system-ui,sans-serif;max-width:420px;margin:15vh auto;padding:24px;color:#f3f6f9;text-align:center">
 <h2>You're unsubscribed</h2><p style="color:#8e98a4">We won't send you any more reminders. Alerts and sign-in links for an active plan still arrive.</p></div>`;
 }
+
+/** To the owner: a customer asked to cancel. Cancelling is done by hand in Stripe (nothing in the app cancels a paid plan). */
+export function cancelRequestOwnerEmail(d: {
+  email: string;
+  source: string;
+  reason: string | null;
+  match: { subscriptionId: string; customerId: string | null; status: string | null } | null;
+  createdAt: Date;
+  adminLink: string;
+}) {
+  const row = (k: string, v: string) => `<tr><td style="padding:6px 8px 6px 0;color:#8e98a4;vertical-align:top">${k}</td><td style="padding:6px 0;word-break:break-word">${v}</td></tr>`;
+  const match = d.match
+    ? row('Subscription', `<b>${esc(d.match.subscriptionId)}</b>`) + row('Customer', esc(d.match.customerId ?? '—')) + row('Status', esc(d.match.status ?? '—'))
+    : row('Subscription', '<b>No match found — check Stripe by email</b>');
+  return {
+    subject: `[${BRAND}] Cancellation request: ${d.email}`,
+    html: shell(`<h2>Cancellation request</h2>
+<p>Cancel this subscription by hand in Stripe within 2 business days, then mark the request done on the admin page.</p>
+<table style="width:100%;font-size:14px;border-collapse:collapse">
+${row('Email', esc(d.email))}
+${match}
+${row('Reason', d.reason ? esc(d.reason).replace(/\n/g, '<br>') : '—')}
+${row('Source', esc(d.source))}
+${row('Received', esc(d.createdAt.toISOString().replace('T', ' ').slice(0, 16) + ' UTC'))}
+</table>
+${button(d.adminLink, 'Open admin')}
+<p style="font-size:12px;color:#8e98a4">The admin page needs ?key=ADMIN_KEY.</p>`),
+  };
+}
+
+/** To the customer: their cancellation request arrived. Sent at most once a day per address. */
+export function cancelRequestReceivedEmail() {
+  return {
+    subject: `We received your ${BRAND} cancellation request`,
+    html: shell(`<h2>Cancellation request received</h2>
+<p>We received your cancellation request. Your subscription will be cancelled within 2 business days and you won't be charged again.</p>
+<p style="font-size:12px;color:#8e98a4">Didn't ask for this? Reply to this email and we'll keep your plan as it is.</p>`),
+  };
+}

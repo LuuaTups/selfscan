@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import type Stripe from 'stripe';
 import { stripe } from '@/lib/stripe';
 import { q, q1 } from '@/lib/db';
-import { cancelAndRefund, cancelNow, settlePurchase, subscriptionForPayment, syncSubscription } from '@/lib/checkout';
+import { cancelNow, settlePurchase, subscriptionForPayment, syncSubscription } from '@/lib/checkout';
+import { adminAlert } from '@/lib/alert';
 import { rewardOnFirstRenewal } from '@/lib/referral';
 
 // Backup path for granting purchases (the client also confirms directly) + subscription lifecycle + risk events.
@@ -74,12 +75,10 @@ async function handle(event: Stripe.Event) {
       if (id) {
         const p = await q1<{ id: string; status: string }>(`select id, status from purchases where stripe_subscription_id = $1 and status in ('pending','settling','abandoned')`, [id]);
         if (p?.status === 'abandoned') {
-          // We gave up on this checkout, but its invoice got paid anyway (late confirmation / reused form): give it back.
-          const pays = await s.invoicePayments.list({ invoice: inv.id!, limit: 1 });
-          const pi = piOf({ payment_intent: pays.data[0]?.payment?.payment_intent as any });
-          await cancelAndRefund({ id: p.id, stripe_subscription_id: id }, pi, 'abandoned_then_paid');
-          await q(`update purchases set status = 'refunded', refunded_at = now() where id = $1`, [p.id]);
-          break;
+          // We gave up on this checkout, but its invoice got paid anyway (late confirmation / reused form). A payment that went
+          // through stays: reopen the purchase and grant it like any other paid checkout (never cancelled or refunded here).
+          await q(`update purchases set status = 'pending' where id = $1 and status = 'abandoned'`, [p.id]);
+          void adminAlert('abandoned checkout paid', `Purchase ${p.id} (subscription ${id}) was paid after it had been given up on; it was granted. Check the subscription in Stripe is active.`).catch(() => {});
         }
         if (p) {
           const r = await settlePurchase(p.id);

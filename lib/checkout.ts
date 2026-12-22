@@ -4,11 +4,10 @@ import { q, q1 } from './db';
 import { adminAlert } from './alert';
 import { id } from './ids';
 import { ensureCustomer, first50Failed, statementDescriptor, stripe, yearlyPriceId } from './stripe';
-import { CURRENCY, FIRST50, PRICES, REMOVAL_ONCE, SKU_META, THRESHOLDS, YEARLY, type Sku } from './config';
+import { CURRENCY, FIRST50, PRICES, REMOVAL_ONCE, SKU_META, YEARLY, type Sku } from './config';
 import { WITHDRAWAL_WAIVER, renewalDate, renewalTerms } from './consent';
-import { getFindings, type ScanRow } from './scans';
+import { type ScanRow } from './scans';
 import { deepScan } from './scanjob';
-import { confirmed } from './scoring';
 import { isEmail, personName } from './target';
 import type { User } from './session';
 
@@ -123,7 +122,7 @@ const isPlusPrice = (price: Stripe.Price | null | undefined) => /^selfscan_plus(
  *
  * One caller at a time holds a short lease (status 'settling'); every side effect is idempotent and the final
  * status is written last. If anything throws (Stripe hiccup, restart), the lease expires and the next caller
- * redoes the work — so a refund that failed is retried instead of silently skipped.
+ * redoes the work — so a grant that failed halfway is retried instead of silently skipped.
  *
  * The name on the card never matters: a paid checkout always unlocks its report. No receipt is emailed by the app.
  */
@@ -146,8 +145,8 @@ export async function settlePurchase(purchaseId: string): Promise<SettleResult> 
     const sub = await s.subscriptions.retrieve(p.stripe_subscription_id, { expand: ['latest_invoice'] });
     subscription = sub;
     let paid = sub.status === 'active' || sub.status === 'trialing';
-    // A checkout counts as paid by its first invoice — also after we cancelled it to refund,
-    // so a refund that failed halfway is retried instead of the purchase getting stuck as "pending".
+    // A checkout counts as paid by its first invoice — also when the subscription was cancelled since (e.g. a checkout we had
+    // given up on that got paid anyway), so the payment is always granted instead of the purchase getting stuck as "pending".
     const firstInvoice = typeof sub.latest_invoice === 'object' ? sub.latest_invoice : null;
     if (!paid && p.kind === 'checkout' && firstInvoice?.status === 'paid' && firstInvoice.billing_reason === 'subscription_create') paid = true;
     // Upgrades are no longer sold; this settles one that was still open. It only counts once Stripe has applied it (pending_if_incomplete keeps the old price until paid).
@@ -227,7 +226,6 @@ async function grant(c: {
     await s.customers.update(customerId, { invoice_settings: { default_payment_method: paymentMethodId } }).catch(() => {});
   }
 
-  let refunded = false;
   let payerName: string | null = null;
 
   if (p.kind === 'checkout') {
@@ -252,15 +250,9 @@ async function grant(c: {
     if (p.scan_id) await q(`delete from emails where scan_id = $1 and sent_at is null`, [p.scan_id]);
 
     if (scan) {
-      // What they paid for: the Deep Archive & Image Scan. If the complete report still has fewer than 5 findings,
-      // the payment goes back automatically and the report stays open (said at the checkout and in the terms).
+      // What they paid for: the Deep Archive & Image Scan. A paid subscription always stays paid: nothing here cancels or
+      // refunds it, whatever the scan finds (cancelling is by request only, handled by hand — see /cancel).
       await deepScan(scan);
-      // Possible matches may be someone else's pages, and a directory nothing was matched on is no finding: neither ever costs the buyer this refund.
-      const findings = confirmed(await getFindings(scan));
-      if (findings.length < THRESHOLDS.refundBelowFindings) {
-        await cancelAndRefund(p, paymentIntentId, 'under_5_findings');
-        refunded = true;
-      }
       // Data minimisation: the person is known now — drop what we found about the other people with this name.
       if (scan.chosen_candidate_id && scan.chosen_candidate_id !== 'none') {
         await q(`delete from findings where scan_id = $1 and candidate_id is not null and candidate_id <> $2`, [scan.id, scan.chosen_candidate_id]);
@@ -284,12 +276,12 @@ async function grant(c: {
 
   // Final status last.
   await q(
-    `update purchases set status = 'paid', payer_name = coalesce($3, payer_name), refunded_at = case when $4 then now() else refunded_at end,
+    `update purchases set status = 'paid', payer_name = coalesce($3, payer_name), refunded_at = null,
             stripe_payment_intent_id = coalesce(stripe_payment_intent_id, $2) where id = $1`,
-    [p.id, paymentIntentId, payerName, refunded],
+    [p.id, paymentIntentId, payerName],
   );
 
-  return { status: 'paid', refunded };
+  return { status: 'paid', refunded: false };
 }
 
 export type AddOn = 'deep_read' | 'removal';

@@ -240,6 +240,26 @@ create table if not exists removal_requests (
   created_at timestamptz not null default now(),
   unique (user_id, finding_id)
 );
+
+-- Cancelling is by request only: a customer asks (/account, /cancel, or "Delete my data" with a paid plan) and the owner cancels
+-- by hand in Stripe. No foreign keys on purpose: a request must outlive the account and the scans it was matched to.
+create table if not exists cancel_requests (
+  id text primary key,
+  created_at timestamptz not null default now(),
+  email text not null,
+  user_id text,
+  stripe_subscription_id text,
+  stripe_customer_id text,
+  reason text,
+  status text not null default 'open',
+  ip text,
+  done_at timestamptz
+);
+-- which form it came from (/account, /cancel, account_deleted) and the subscription status when it was matched
+alter table cancel_requests add column if not exists source text;
+alter table cancel_requests add column if not exists subscription_status text;
+create index if not exists cancel_requests_status_idx on cancel_requests (status, created_at);
+create index if not exists cancel_requests_email_idx on cancel_requests (lower(email), created_at);
 `;
 
 async function makeDriver(): Promise<Driver> {
