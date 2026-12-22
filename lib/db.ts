@@ -258,6 +258,8 @@ create table if not exists cancel_requests (
 -- which form it came from (/account, /cancel, account_deleted) and the subscription status when it was matched
 alter table cancel_requests add column if not exists source text;
 alter table cancel_requests add column if not exists subscription_status text;
+-- the customer's confirmation email went out for this request (at most one a day per address)
+alter table cancel_requests add column if not exists customer_emailed boolean not null default false;
 create index if not exists cancel_requests_status_idx on cancel_requests (status, created_at);
 create index if not exists cancel_requests_email_idx on cancel_requests (lower(email), created_at);
 `;

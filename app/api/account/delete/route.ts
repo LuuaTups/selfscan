@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { q, q1 } from '@/lib/db';
 import { clearSession, getUser, getVisitorId } from '@/lib/session';
 import { stripe } from '@/lib/stripe';
@@ -53,7 +53,7 @@ export async function POST(req: Request) {
       for (const [subId, st] of paid) {
         const match = { userId: user.id, subscriptionId: subId, customerId: user.stripe_customer_id, status: st };
         const r = await recordCancelRequest({ email, source: 'account_deleted', reason: 'account_deleted', ip, match });
-        await notifyOwner({ email, source: 'account_deleted', reason: 'account_deleted', match, createdAt: r.createdAt });
+        after(() => notifyOwner({ email, source: 'account_deleted', reason: 'account_deleted', match, createdAt: r.createdAt }));
       }
       cancelRequested = true;
     }

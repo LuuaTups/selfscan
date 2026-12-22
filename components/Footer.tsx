@@ -23,6 +23,7 @@ export function Footer() {
           <Link href="/terms" className="py-1.5 hover:text-ink">Terms</Link>
           <Link href="/account" className="py-1.5 hover:text-ink">Your account</Link>
           <Link href="/account" className="py-1.5 hover:text-ink">Delete my data</Link>
+          <Link href="/cancel" className="py-1.5 hover:text-ink">Cancel subscription</Link>
           <span className="col-span-2 py-1.5"><PrivacyChoices /></span>
         </nav>
       </div>
