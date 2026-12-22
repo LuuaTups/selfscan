@@ -14,9 +14,32 @@ let smtp: any = null;
 async function smtpTransport() {
   if (!smtp) {
     const nodemailer = (await import('nodemailer')).default;
-    smtp = nodemailer.createTransport(process.env.SMTP_URL!);
+    const url = process.env.SMTP_URL!;
+    smtp = nodemailer.createTransport(await localSmtpOptions(url) ?? url);
   }
   return smtp;
+}
+
+// Zone's local SMTP offers STARTTLS with a *.tll07.zoneas.eu certificate, but serves it without the Sectigo DV R36
+// intermediate and under a name that doesn't match "localhost". Verification stays on: we add the missing
+// intermediate to Node's roots and verify against the machine's real hostname (when it's a zoneas.eu host).
+async function localSmtpOptions(url: string) {
+  let host: string;
+  try {
+    host = new URL(url).hostname.replace(/^\[|\]$/g, '');
+  } catch {
+    return null;
+  }
+  if (!['localhost', '127.0.0.1', '::1'].includes(host)) return null;
+  const [tls, os, { SECTIGO_DV_R36_PEM }] = await Promise.all([import('node:tls'), import('node:os'), import('./zone-smtp-ca')]);
+  const hostname = os.hostname();
+  return {
+    url,
+    tls: {
+      ca: [...tls.rootCertificates, SECTIGO_DV_R36_PEM],
+      ...(hostname.endsWith('.zoneas.eu') ? { servername: hostname } : {}),
+    },
+  };
 }
 
 // Zone's web-server mail (smtp://localhost:25) allows one email every 5 seconds and blocks the account when
