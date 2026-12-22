@@ -24,7 +24,7 @@ export const THRESHOLDS = {
   scansTodayMin: 500, // hero "N scans today"
   percentileSampleMin: 200, // "More visible than X% of people" needs this many completed scans
   fullDossierMin: 4, // fewer results than this: the results page offers the deep scan instead of "reveal all"
-  refundBelowFindings: 5, // "Find fewer than 5 things about you? Automatic refund."
+  refundBelowFindings: 5, // legacy: the automatic "fewer than 5 findings" refund is switched off (lib/checkout.ts → grant); not shown anywhere
   unlocksWeekMin: 50, // paywall "N people unlocked their report this week" (real count, shown from 50)
 };
 
@@ -33,7 +33,7 @@ export const DATA_RETENTION_DAYS = 30;
 /** How long the cancel flow's pause lasts (lib/retention.ts). */
 export const PAUSE_MONTHS = 3;
 
-/** Money-back guarantee: self-serve full refund on the account page within this many days of the first payment. */
+/** Legacy: the self-serve refund window. Switched off (app/api/account/refund returns 410) and no longer promised anywhere. */
 export const REFUND_DAYS = 7;
 
 /** The full report without daily alerts: today's yearly plan, or the monthly one sold before. */

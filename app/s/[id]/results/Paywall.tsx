@@ -63,10 +63,6 @@ export type PaywallProps = {
   low: boolean;
   /** What the removals do to the score (lib/view.ts → removalPlan). Null when there is no plan. */
   plan: ScorePlan | null;
-  /** Under the automatic-refund line right now (the deep scan may still lift it). */
-  autoRefundBelow: number;
-  /** Findings that count for that refund: the "possible" matches don't. */
-  confirmed: number;
   /** Known data breaches the address is in (part of the total). */
   breaches: number;
   images: number;
@@ -77,7 +73,6 @@ export type PaywallProps = {
   /** The email they scanned, or gave during the scan — prefilled on the card form. */
   email?: string | null;
   openOnLoad: boolean;
-  refundDays: number;
   /** What the charge looks like on a card statement. */
   descriptor: string;
   /** Real count of paid unlocks in the last 7 days (null below the display threshold). */
@@ -372,14 +367,8 @@ function InlineCheckout(
               ))}
             </ul>
 
-            {/* 5. Guarantee. Both halves are real: app/api/account/refund (self-serve) and lib/checkout.ts → grant (automatic). */}
-            <p className="mt-7 border-t border-line pt-5 text-[15px] leading-relaxed text-mute">
-              <span className="font-display text-[23px] leading-tight text-ink">{p.refundDays}-day 1-tap refund.</span> Fewer than {p.autoRefundBelow} confirmed findings in your complete report? Refunded automatically, and you keep it.
-              {p.confirmed < p.autoRefundBelow && (p.total > p.confirmed || p.directories > 0) && ' Matches on a similar name or username, and sites to rule out, don’t count.'}
-            </p>
-
-            {/* 6. Trust row. Apple Pay is swapped out once we know this browser doesn't offer it. */}
-            <p className="mt-5 border-t border-line pt-4 text-[14px] leading-snug text-silver">{['Stripe', WALLET_LABEL[wallet ?? 'apple'], 'Cancel in one tap'].join(' · ')}</p>
+            {/* 5. Trust row. Apple Pay is swapped out once we know this browser doesn't offer it. */}
+            <p className="mt-7 border-t border-line pt-4 text-[14px] leading-snug text-silver">{['Stripe', WALLET_LABEL[wallet ?? 'apple'], 'Cancel anytime'].join(' · ')}</p>
           </div>
         </div>
 
@@ -663,7 +652,7 @@ function Checkout(p: {
       adEvent('Purchase', { scanId: p.scanId, value: due, currency: YEARLY.currency, eventId: purchaseId, serverSide: false });
       trackBehaviorOnce(`paid_${purchaseId}`, 'checkout_completed', { ...bought, purchase_id: purchaseId });
     }
-    // Only on a report that stays paid: too few findings refunds the plan by itself, and leaves little for the AI to read.
+    // Only once the purchase is granted (an old purchase may still report itself as refunded).
     if (extra && result === 'paid') await buyDeepRead();
     // The report page finishes the job if we're still waiting (it shows "unlocking…" and refreshes).
     p.onFinish(`/s/${p.scanId}/report?purchase=${purchaseId}&new=1`);

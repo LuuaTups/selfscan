@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 
 const FAQ: [string, string][] = [
   ['What does the internet know about me?', 'Usually more than you expect: public social profiles, old accounts you forgot, photos that search engines indexed, pages that mention you, and people-search sites that list you. The scan checks these sources for your email, the handle in it and the name it spells out, and shows what it finds.'],
-  ['Is the scan free?', `Yes. The scan, your Exposure Score and the first findings are free. The full report is ${YEARLY_PRICE} (basically free). It renews yearly at the same price until you cancel. You can cancel in 2 clicks, and there is a 7-day money-back guarantee.`],
+  ['Is the scan free?', `Yes. The scan, your Exposure Score and the first findings are free. The full report is ${YEARLY_PRICE} (basically free). It renews yearly at the same price until you cancel. You can cancel anytime by sending a cancellation request from your account page.`],
   ['How is the Exposure Score calculated?', 'Each finding adds weight by type — data-broker listings and old accounts weigh the most, social profiles the least — with diminishing returns, giving a number from 0 (invisible) to 100 (fully exposed).'],
   ['Can I search someone else?', 'No. You may only scan an email address that is yours. Looking up, monitoring or screening other people is against our terms.'],
   ['Do you show my address or phone number?', 'No. We show where you are listed, never your contact details.'],

@@ -1,10 +1,10 @@
 import Link from 'next/link';
 import { q } from '@/lib/db';
 import { getUser } from '@/lib/session';
-import { PAUSE_MONTHS, SKU_META, YEARLY_PRICE, money, REFUND_DAYS, type Sku } from '@/lib/config';
+import { PAUSE_MONTHS, SKU_META, YEARLY_PRICE, money, type Sku } from '@/lib/config';
 import { addMonths, canDiscount, canPause, type SubRow } from '@/lib/retention';
 import { Footer } from '@/components/Footer';
-import { AccountActions, BillingButton, CancelButton, EmailSignIn, RefundButton } from './AccountActions';
+import { AccountActions, BillingButton, CancelButton, EmailSignIn } from './AccountActions';
 
 export const metadata = { title: 'Your account' };
 
@@ -28,9 +28,6 @@ export default async function Account() {
     : [];
 
   const who = [user?.name, user?.email].filter(Boolean).join(' · ');
-
-  // Same rule as /api/account/refund.
-  const refundable = (p: (typeof purchases)[number]) => p.kind === 'checkout' && !p.refunded_at && Date.now() - new Date(p.created_at).getTime() < REFUND_DAYS * 864e5;
 
   return (
     <>
@@ -90,7 +87,6 @@ export default async function Account() {
                       renewsOn={end}
                       renewsAfterPause={s.current_period_end ? day(addMonths(new Date(s.current_period_end), PAUSE_MONTHS)) : null}
                       rescan={s.scan_name ? { name: s.scan_name, city: s.scan_city } : null}
-                      refundDays={purchases.some((p) => p.stripe_subscription_id === s.stripe_subscription_id && refundable(p)) ? REFUND_DAYS : null}
                     />
                   )}
                 </div>
@@ -125,7 +121,6 @@ export default async function Account() {
                     <span className="num shrink-0">{money(p.amount, p.currency)}</span>
                   )}
                 </div>
-                {refundable(p) && <RefundButton purchaseId={p.id} days={REFUND_DAYS} />}
                 </div>
               );
             })}

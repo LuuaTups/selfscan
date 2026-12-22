@@ -215,7 +215,7 @@ export type Entitlement = {
   removal: boolean;
   /** Refunded by the old payer-name check (removed; no new purchase gets this). */
   mismatchRefund: boolean;
-  /** Refunded under the "fewer than 5 findings" guarantee (report stays unlocked). */
+  /** Refunded (old automatic refunds, or by hand) — the report stays unlocked. */
   refunded: boolean;
 };
 
@@ -255,7 +255,7 @@ export async function getEntitlement(scan: ScanRow, user: User | null): Promise<
   const plan: Plan | null = plus ? (plus.sku as Plan) : basic ? (basic.sku as Plan) : null;
   const plans = [plus, basic].filter((s) => !!s);
   const pausedUntil = plans.length && plans.every(paused) ? new Date((plus ?? basic)!.paused_until!) : null;
-  // A guarantee refund keeps the report open even though the subscription was cancelled.
+  // A refunded purchase keeps the report open even though the subscription was cancelled.
   const full = covered && (!!plan || base.refunded);
 
   return {

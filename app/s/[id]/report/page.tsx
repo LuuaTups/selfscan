@@ -109,7 +109,7 @@ export default async function Report({ params, searchParams }: { params: Promise
 
       {ent.refunded && (
         <div className="card mt-5 p-4 text-sm">
-          We found fewer than 5 things we could tie to you for sure, so we&apos;ve refunded your payment automatically. The report stays unlocked.
+          Your payment was refunded. The report stays unlocked.
         </div>
       )}
 

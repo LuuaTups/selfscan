@@ -10,7 +10,7 @@ import { ScoreFigure } from '@/components/ScoreGauge';
 import { addressClues } from '@/lib/handles';
 import { buildTeaser, caseNumber, lock, removalPlan } from '@/lib/view';
 import { getFlags } from '@/lib/flags';
-import { CONCERNS, DATA_RETENTION_DAYS, isConcern, PAYWALL_HEADLINES, REFUND_DAYS, THRESHOLDS, YEARLY, YEARLY_PRICE } from '@/lib/config';
+import { CONCERNS, DATA_RETENTION_DAYS, isConcern, PAYWALL_HEADLINES, THRESHOLDS, YEARLY, YEARLY_PRICE } from '@/lib/config';
 import { aiEnabled } from '@/lib/ai';
 import { paymentsAllowed, getSearchProvider } from '@/lib/search';
 import { statementDescriptor, stripeConfigured } from '@/lib/stripe';
@@ -132,11 +132,6 @@ export default async function Results({ params, searchParams }: { params: Promis
             <div>
               <HeroUnlock scanId={id} label="Unlock full report" />
               <p className="mt-1.5 text-[13px] leading-snug text-mute">{breakdown(t)}</p>
-              {t.sure < THRESHOLDS.refundBelowFindings && (
-                <p className="mt-4 border-t border-line pt-4 text-[14px] leading-relaxed text-mute">
-                  <span className="text-ink">Fewer than {THRESHOLDS.refundBelowFindings} confirmed findings in your full report? Refunded automatically.</span> You keep the report. There is a {REFUND_DAYS}-day 1-tap refund as well.
-                </p>
-              )}
             </div>
           </div>
         </header>
@@ -209,9 +204,6 @@ export default async function Results({ params, searchParams }: { params: Promis
           recordCount={teaser.compiledCount}
           score={score}
           plan={plan && { now: plan.now, after: plan.after }}
-          confirmed={t.sure}
-          autoRefundBelow={THRESHOLDS.refundBelowFindings}
-          refundDays={REFUND_DAYS}
           descriptor={statementDescriptor()}
           canPay={canPay}
           payBlockedReason={!stripeConfigured() ? 'Add your Stripe keys to .env.local to take payments.' : 'Live payments are blocked while search runs on mock data.'}
@@ -227,13 +219,13 @@ export default async function Results({ params, searchParams }: { params: Promis
         <h2 className="section-title">Before you decide</h2>
         <Faq
           items={[
-            ['What is the Deep Archive & Image Scan?', `A second search that starts right after you pay and usually takes under a minute. It asks the Wayback Machine for saved copies and searches forums, pastes, image hosts and public records at full depth. Everything it finds opens in your report. It can also find little or nothing: if your complete report has fewer than ${THRESHOLDS.refundBelowFindings} findings (results matched on a similar name or username alone, and people-search sites without a match, don’t count), your payment is refunded automatically and you keep the report.`],
+            ['What is the Deep Archive & Image Scan?', `A second search that starts right after you pay and usually takes under a minute. It asks the Wayback Machine for saved copies and searches forums, pastes, image hosts and public records at full depth. Everything it finds opens in your report. It can also find little or nothing new.`],
             ['Who can see my dossier?', `Only you, on this browser or through a link sent to your own email. ${isEmail(scan.name) ? 'Only unlock a report for an email address that is yours.' : 'Only unlock a report about yourself.'} Your search is deleted after ${DATA_RETENTION_DAYS} days unless you keep a plan.`],
             ...(t.possible ? [[`How were these ${total} results matched?`, `${t.sure} on your exact email, username or full name. The other ${t.possible} on a similar username or name, so some of those can belong to someone else. The report marks them, and they count for half in your score.`] as [string, string]] : []),
             ['What does the exposure score mean?', `It goes up with every result: most for a breach that included passwords, then people-search listings, old accounts, pages and profiles. A possible match counts half. A people-search site we matched nothing on adds one point of weight, so a score near 20 means we found no trace of you, only sites worth checking.`],
             ...(t.breaches ? [['Where do the breach records come from?', 'From XposedOrNot (xposedornot.com), a public index of known data breaches. We only learn that your address is in one and what kind of data it held. We never see or show a password.'] as [string, string]] : []),
-            ['What will I be charged?', `${YEARLY_PRICE} (basically free). You pay it today, and it renews yearly at the same ${YEARLY_PRICE} until you cancel. The renewal date is printed under the pay button. Your card statement shows ${statementDescriptor()}. Your plan and renewal date are always visible on your account page, where you can cancel anytime or request a 1-tap refund within ${REFUND_DAYS} days.`],
-            ['How do I cancel or get a refund?', `On your account page. Cancelling takes 2 clicks, and you keep access until the end of the period you paid for. Within ${REFUND_DAYS} days of your first payment you can also refund yourself in full there.`],
+            ['What will I be charged?', `${YEARLY_PRICE} (basically free). You pay it today, and it renews yearly at the same ${YEARLY_PRICE} until you cancel. The renewal date is printed under the pay button. Your card statement shows ${statementDescriptor()}. Your plan and renewal date are always visible on your account page, where you can cancel anytime.`],
+            ['How do I cancel?', 'Press “Cancel subscription” on your account page, or go to /cancel. Enter the email you subscribed with and send the request. Your subscription is cancelled within 2 business days, and there are no further charges after that.'],
             ['What if I want something gone?', 'Every finding comes with its removal link and steps. You send each request yourself; most take about 5 minutes. Sites usually drop a listing within days to a few weeks. Data brokers sometimes list people again, so your plan runs the scan again every month and emails you if something new shows up.'],
             ['Will I see addresses or phone numbers?', 'No. We show where you are listed and what that kind of page usually holds, never the contact details themselves.'],
           ]}

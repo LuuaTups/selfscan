@@ -146,7 +146,7 @@ const MAX_STORED_IMAGES = 24;
 
 /**
  * The Deep Archive & Image Scan the checkout sells: runs once, right after the payment, and adds what it finds to the
- * report. Never throws: if search is down the report opens with what is there (and the "fewer than 5" refund still applies).
+ * report. Never throws: if search is down the report opens with what is there (a paid plan is never refunded automatically).
  */
 export async function deepScan(scan: ScanRow): Promise<void> {
   if (scan.deep_scanned_at) return;

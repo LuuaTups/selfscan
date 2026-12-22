@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Footer } from '@/components/Footer';
-import { BRAND, COMPANY, FIRST50, PAUSE_MONTHS, PRICES, REFUND_DAYS, REMOVAL_ONCE, SUPPORT_EMAIL, YEARLY_PRICE, money } from '@/lib/config';
+import { BRAND, COMPANY, FIRST50, PRICES, REMOVAL_ONCE, SUPPORT_EMAIL, YEARLY_PRICE, money } from '@/lib/config';
 
 export const metadata = { title: 'Terms' };
 
@@ -23,10 +23,10 @@ export default function Terms() {
       <h2 className="pt-5 font-display text-[28px] leading-tight text-ink">Prices and subscriptions</h2>
       <p>
         Prices are in US dollars. The full report is one plan: {YEARLY_PRICE} (basically free). It is a yearly subscription. You pay for the first year
-        today, and it renews automatically every year at the same {YEARLY_PRICE} until you cancel. Cancel any time in 2 clicks on the
-        account page; you keep access until the end of the period you paid for, and there are no further charges. Instead of cancelling you can pause once for {PAUSE_MONTHS} months: there are no re-scans in that time, your
-        report stays open, and your next charge moves {PAUSE_MONTHS} months later. We don&apos;t email receipts or renewal
-        reminders: the renewal date is shown before you pay and on the account page.
+        today, and it renews automatically every year at the same {YEARLY_PRICE} until you cancel. To cancel, press &ldquo;Cancel subscription&rdquo; on the
+        account page (or go to <Link href="/cancel" className="link">/cancel</Link>), enter the email you subscribed with, and we cancel it within 2 business days; there are no
+        further charges after that. We don&apos;t email receipts or renewal reminders: the renewal date is shown before you pay and on the account page.
+        The name on the card or wallet does not have to be yours.
       </p>
       <p>Where the first-year offer is shown and you choose it, the first year costs {money(FIRST50.amount)}. It then renews at the regular {YEARLY_PRICE} until you cancel.</p>
       <p>The AI deep read, where it is offered at checkout or inside your report, is an optional one-time {money(PRICES.deep_read)}. It does not renew and does not change your plan.</p>
@@ -35,11 +35,11 @@ export default function Terms() {
         in that report. The sites decide how fast they act, usually within days to a few weeks, and we can&apos;t guarantee that every one complies. It does not renew and does not change your plan.
       </p>
       <p>If you subscribed earlier to a different plan, its price and billing period stay as they were shown to you at checkout.</p>
-      <h2 className="pt-5 font-display text-[28px] leading-tight text-ink">Money-back guarantee and refunds</h2>
+      <h2 className="pt-5 font-display text-[28px] leading-tight text-ink">Cancellation and refunds</h2>
       <p>
-        Within {REFUND_DAYS} days of your first payment you can refund yourself in full — plan and add-ons — from the account page, no questions asked.
-        The deep scan runs right after you pay. If your complete report then has fewer than 5 findings (not counting results matched on a similar name or username alone, marked “possible match” in the report, or people-search sites we list for you to check without having matched a listing), your payment is refunded automatically, the plan ends and
-        the report stays open. The name on the card or wallet does not have to be yours.
+        You can cancel by request at any time: press &ldquo;Cancel subscription&rdquo; on the account page or go to <Link href="/cancel" className="link">/cancel</Link>, and enter the
+        email you subscribed with. We process the request within 2 business days, and it stops all future renewals. Payments for the current paid period
+        are non-refundable, except where the law requires a refund.
       </p>
       <p>{BRAND} is not a consumer reporting agency and must not be used for employment, tenant screening, credit or insurance decisions.</p>
       <p>Questions or problems: {SUPPORT_EMAIL}</p>

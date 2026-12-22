@@ -12,7 +12,7 @@ export function Footer() {
             {BRAND} shows publicly available information about <b className="font-semibold text-silver">you</b>. Only scan an email address that is yours. It is not a consumer reporting agency and
             must not be used for employment, tenant screening, credit or insurance decisions.
           </p>
-          <p>Prices in USD. Subscriptions renew until cancelled; cancel in 2 clicks or refund yourself on your account page.</p>
+          <p>Prices in USD. Subscriptions renew until cancelled; cancel anytime by request on your account page.</p>
           <p>
             {BRAND} is a service of {COMPANY.name}
             {COMPANY.regCode ? ` (reg. ${COMPANY.regCode})` : ''}, {COMPANY.location} · <a href={`mailto:${SUPPORT_EMAIL}`} className="link">{SUPPORT_EMAIL}</a>

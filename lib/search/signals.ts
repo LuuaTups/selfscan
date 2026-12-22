@@ -145,7 +145,7 @@ export async function gravatarFinding(email: string): Promise<{ finding: Draft |
 // ---- People-search directories: coverage, not a match -------------------------------------------
 // True of the site, never a claim about the person: they publish consumer records and only take someone out when asked. The scan
 // could not open a listing, so each is marked `signal: 'coverage'`: it isn't counted as a finding about the person anywhere that
-// matters (the refund guarantee, alerts, reminder mails, removal requests).
+// matters (alerts, reminder mails, removal requests).
 
 const DIRECTORIES: { name: string; domain: string; title: string; by: string }[] = [
   { name: 'Whitepages', domain: 'whitepages.com', title: 'Whitepages — public directory index', by: 'name, phone number or address' },

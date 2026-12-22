@@ -1,6 +1,6 @@
 // The subscription terms shown next to every pay button (clickwrap). Built by this one function in the browser
 // and on the server, so the consent record stored with a purchase is word for word what the buyer saw.
-import { FIRST50, REFUND_DAYS, YEARLY, YEARLY_PRICE, money } from './config';
+import { FIRST50, YEARLY, YEARLY_PRICE, money } from './config';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -13,7 +13,7 @@ export function renewalDate(from: Date): Date {
 
 /**
  * The box a buyer ticks before paying (never pre-ticked): the report opens at once, so the EU's 14-day right of withdrawal ends.
- * Stored word for word with the purchase. The refund guarantee is separate and stays.
+ * Stored word for word with the purchase.
  */
 export const WITHDRAWAL_WAIVER = 'I want instant access and accept losing my 14-day right of withdrawal';
 
@@ -26,5 +26,5 @@ export const INTRO_PRICE_LINE = `${money(FIRST50.amount, YEARLY.currency)} for t
 export function renewalTerms(t: { renewsOn: Date; descriptor: string; /** bought with the first-year offer */ intro?: boolean }): string {
   const date = `${MONTHS[t.renewsOn.getMonth()]} ${t.renewsOn.getDate()}, ${t.renewsOn.getFullYear()}`;
   const today = money(t.intro ? FIRST50.amount : YEARLY.amount, YEARLY.currency);
-  return `${t.intro ? INTRO_PRICE_LINE : PRICE_LINE}. By paying you start this yearly subscription: ${today} today, next renewal ${date}${t.intro ? ` at ${money(YEARLY.amount, YEARLY.currency)}` : ''}. Cancel in 2 clicks anytime · ${REFUND_DAYS}-day 1-tap refund. Appears on your statement as ${t.descriptor}.`;
+  return `${t.intro ? INTRO_PRICE_LINE : PRICE_LINE}. By paying you start this yearly subscription: ${today} today, next renewal ${date}${t.intro ? ` at ${money(YEARLY.amount, YEARLY.currency)}` : ''}. Cancel anytime from your account page. Appears on your statement as ${t.descriptor}.`;
 }

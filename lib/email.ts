@@ -147,7 +147,7 @@ export function renewalEmail(d: { amount: string; date: string; plan: string; li
   return {
     subject: `Your ${BRAND} plan renews on ${d.date}`,
     html: layout(
-      `<h2>Heads-up: ${d.amount} on ${d.date}</h2><p>Your ${esc(d.plan)} renews automatically on <b>${d.date}</b> for <b>${d.amount}</b>. Nothing to do if you want to keep it. To cancel, it takes 2 clicks.</p>`,
+      `<h2>Heads-up: ${d.amount} on ${d.date}</h2><p>Your ${esc(d.plan)} renews automatically on <b>${d.date}</b> for <b>${d.amount}</b>. Nothing to do if you want to keep it. To cancel, request it on your account page.</p>`,
       d.link,
       'Manage or cancel',
     ),
@@ -163,7 +163,7 @@ export function paymentFailedEmail(d: { amount: string; link: string }) {
 }
 
 /**
- * Right after the first payment: what they bought, what renews when, how to cancel and how to get a refund.
+ * Right after the first payment: what they bought, what renews when and how to cancel.
  * Card networks expect exactly this for subscriptions; it also prevents "I don't recognise this" disputes.
  */
 export function purchaseEmail(d: {
@@ -173,7 +173,6 @@ export function purchaseEmail(d: {
   recurring: string;
   period: 'month' | 'year';
   nextDate: string;
-  refundDays: number;
   reportLink: string;
   accountLink: string;
   descriptor: string;
@@ -189,8 +188,7 @@ export function purchaseEmail(d: {
 <tr><td style="padding:6px 0;color:#8e98a4">Then</td><td style="padding:6px 0;text-align:right"><b>${d.recurring} every ${d.period}</b>, next on ${d.nextDate}</td></tr>
 <tr><td style="padding:6px 0;color:#8e98a4">On your statement</td><td style="padding:6px 0;text-align:right">${esc(d.descriptor)}</td></tr>
 </table>
-<p><b>Cancel any time</b> in 2 clicks on your <a href="${d.accountLink}" style="color:#dfe5eb">account page</a> — you keep access until the end of the paid period.<br>
-<b>${d.refundDays}-day money-back guarantee:</b> not what you expected? Refund yourself on the same page, no questions.</p>`,
+<p><b>Cancel any time:</b> request it on your <a href="${d.accountLink}" style="color:#dfe5eb">account page</a> and your subscription is cancelled within 2 business days, with no further charges.</p>`,
       d.reportLink,
       'Open my report',
     ),

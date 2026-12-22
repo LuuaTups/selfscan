@@ -26,8 +26,6 @@ type CancelProps = {
   renewsAfterPause: string | null;
   /** What the plan's report was about, to scan it again. */
   rescan: { name: string; city: string | null } | null;
-  /** Set while this plan can still be refunded on this page. */
-  refundDays: number | null;
 };
 
 type Offer = { title: string; body: string; cta: string; run: () => void };
@@ -91,7 +89,7 @@ export function CancelButton(p: CancelProps) {
     if (r === 'found_nothing')
       return {
         title: 'Run a free re-scan?',
-        body: `New pages turn up all the time. We’ll scan the public sources again now, at no charge.${p.refundDays ? ` You’re also still within the ${p.refundDays}-day guarantee: you can refund yourself in full under Purchases below.` : ''}`,
+        body: `New pages turn up all the time. We’ll scan the public sources again now, at no charge.`,
         cta: 'Run my free re-scan',
         run: rescan,
       };
@@ -171,35 +169,6 @@ export function CancelButton(p: CancelProps) {
         </button>
       )}
     </div>
-  );
-}
-
-export function RefundButton({ purchaseId, days }: { purchaseId: string; days: number }) {
-  const router = useRouter();
-  const [state, setState] = useState<'idle' | 'confirm' | 'busy' | 'done' | 'error'>('idle');
-  if (state === 'done') return <p className="mt-2 text-silver" role="status">Refunded. It shows on your card in 5–10 days.</p>;
-  if (state === 'confirm' || state === 'busy')
-    return (
-      <div className="mt-2 grid grid-cols-2 gap-2">
-        <button
-          disabled={state === 'busy'}
-          onClick={async () => {
-            setState('busy');
-            const r = await fetch('/api/account/refund', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ purchaseId }) });
-            setState(r.ok ? 'done' : 'error');
-            router.refresh();
-          }}
-          className="h-11 rounded-xl border border-silver/50 bg-surface-3 font-medium text-ink transition-colors hover:border-silver disabled:opacity-50"
-        >
-          Yes, refund &amp; cancel
-        </button>
-        <button onClick={() => setState('idle')} className="h-11 rounded-xl border border-line-strong font-medium text-mute transition-colors hover:bg-surface-2 hover:text-ink">Keep it</button>
-      </div>
-    );
-  return (
-    <button onClick={() => setState('confirm')} className="mt-2 py-1 text-[13px] text-mute underline underline-offset-4 transition-colors hover:text-ink">
-      {state === 'error' ? 'Refund failed. Try again' : `Get a full refund (${days}-day guarantee)`}
-    </button>
   );
 }
 

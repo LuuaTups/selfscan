@@ -28,7 +28,7 @@ export function HeroUnlock({ scanId, label }: { scanId: string; label: string })
         <span className="num whitespace-nowrap">{YEARLY_PRICE}</span>
       </a>
       <p className="mt-3 text-[13px] leading-snug text-silver">
-        {YEARLY_PRICE} (basically free) · Cancel in 2 clicks
+        {YEARLY_PRICE} (basically free) · Cancel anytime
       </p>
     </div>
   );
