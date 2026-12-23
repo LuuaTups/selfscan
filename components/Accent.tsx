@@ -34,6 +34,7 @@ const PHRASES = [
   'finds.',
   'digital footprint.',
   'from google.',
+  'from data brokers.',
 ];
 
 /** Sets one phrase of a headline in the italic. A headline without a known phrase stays plain. */

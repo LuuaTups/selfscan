@@ -140,7 +140,8 @@ export default function Page() {
         </Part>
 
         <Part title="What to do with what you find">
-          <p><b className="font-semibold text-ink">Opt out of people-search sites.</b> Each site has its own opt-out page, and many have several listings per person. Listings can come back, so check again in a few months. The full report gives you the opt-out link and steps for every listing it finds; you send the requests yourself.</p>
+          <p><b className="font-semibold text-ink">Opt out of people-search sites.</b> Each site has its own opt-out page, and many have several listings per person. Listings can come back, so check again in a few months. The full report gives you the opt-out link and steps for every listing it finds; you send the requests yourself. To do it by hand, follow this guide to{' '}
+            <Link href="/delete-data-brokers" className="link">removing yourself from data brokers</Link>.</p>
           <p><b className="font-semibold text-ink">Delete or lock old accounts.</b> Log in to the ones you can still reach, remove what you don&apos;t want public, and close them. If you can&apos;t get in, most sites have a support form for account deletion.</p>
           <p><b className="font-semibold text-ink">Change reused passwords.</b> If your address is in a breach, change the password on that site and anywhere else you used the same one. A password manager and two-factor sign-in make the next leak much less painful.</p>
           <p><b className="font-semibold text-ink">Ask search engines for help.</b> Google lets you request removal of results that show personal contact details such as your phone number or home address. Removing a result from search doesn&apos;t delete the page itself, so ask the site too. Here is a step-by-step guide to{' '}

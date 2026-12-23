@@ -139,6 +139,10 @@ export default function Page() {
           <p>People-search and data-broker sites are often what shows up when someone searches a name with a city. They compile names, age ranges, past addresses and relatives and publish them for anyone to look up. Most are based in the US, and most list people who never signed up for anything.</p>
           <p>Each site has its own opt-out page, and the steps differ: some want the address of your listing, some send a confirmation email, a few ask for a phone call or a form with your details so they can match the record. Opt-outs can take days or weeks to go through. Many sites have several listings per person, and some share data with sister sites, so one opt-out rarely covers everything.</p>
           <p>Listings can also reappear when a site refreshes its data. Note which sites you opted out of and when, and search yourself again every few months.</p>
+          <p>
+            For the opt-out page and steps on Spokeo, Whitepages, BeenVerified and other major sites, see{' '}
+            <Link href="/delete-data-brokers" className="link">how to remove yourself from data brokers</Link>.
+          </p>
         </Part>
 
         <Part title="What not to expect">
