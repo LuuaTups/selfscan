@@ -10,7 +10,7 @@ import { ScoreFigure } from '@/components/ScoreGauge';
 import { addressClues } from '@/lib/handles';
 import { buildTeaser, caseNumber, lock, removalPlan } from '@/lib/view';
 import { getFlags } from '@/lib/flags';
-import { CONCERNS, DATA_RETENTION_DAYS, isConcern, PAYWALL_HEADLINES, THRESHOLDS, YEARLY, YEARLY_PRICE } from '@/lib/config';
+import { CONCERNS, DATA_RETENTION_DAYS, isConcern, PAYWALL_HEADLINES, SUPPORT_EMAIL, THRESHOLDS, YEARLY, YEARLY_PRICE } from '@/lib/config';
 import { aiEnabled } from '@/lib/ai';
 import { paymentsAllowed, getSearchProvider } from '@/lib/search';
 import { statementDescriptor, stripeConfigured } from '@/lib/stripe';
@@ -211,6 +211,7 @@ export default async function Results({ params, searchParams }: { params: Promis
           unlocksThisWeek={unlocks}
           expiresAt={expiry}
           deepReadOffer={aiEnabled()}
+          supportEmail={SUPPORT_EMAIL}
           openOnLoad={sp.pay === '1' || sp.from === 'email'}
         />
       </div>

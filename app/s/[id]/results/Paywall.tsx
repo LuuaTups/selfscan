@@ -18,7 +18,11 @@ import { CHECKOUT_ID, FORM_ID, OPEN_EVENT, dropBackGuard, isPaying, openCheckout
 import { ExpiryCountdown, useTimeLeft } from './ExpiryCountdown';
 import { ScoreSimulator, type ScorePlan } from './ScoreSimulator';
 
-const stripePromise = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ? loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) : null;
+const STRIPE_KEY = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+/** Stripe.js, or null when it couldn't load (ad blocker, network). Never rejects: <Elements> doesn't handle a rejected promise. */
+const loadStripeJs = () => (STRIPE_KEY ? loadStripe(STRIPE_KEY).catch(() => null) : null);
+/** Started with the page; "Try again" makes a fresh one (loadStripe forgets a failed script load). */
+const stripePromise = loadStripeJs();
 /** "$0.99": today and at every renewal. */
 const PRICE = money(YEARLY.amount, YEARLY.currency);
 /** "$1.99": the optional AI deep read, once. */
@@ -81,6 +85,8 @@ export type PaywallProps = {
   expiresAt: string;
   /** The AI is configured (lib/ai → aiEnabled), so the deep read can be offered. */
   deepReadOffer: boolean;
+  /** Where to write when the payment form won't load (lib/config → SUPPORT_EMAIL, read on the server). */
+  supportEmail?: string;
 };
 
 const s1 = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -94,7 +100,11 @@ const scrollToForm = () =>
  */
 export function PaywallController(p: PaywallProps) {
   const [label, setLabel] = useState<string | null>(null);
-  /** Close enough to load Stripe's fields (they stay mounted from then on, so nothing typed is ever lost). */
+  /**
+   * Stripe's fields are mounted (they stay mounted from then on, so nothing typed is ever lost). Set once the page is idle, on
+   * the first input, near the checkout or on a tap. Mounting creates nothing on our side or in Stripe: the payment is only
+   * created by /api/checkout/intent when the pay button is pressed.
+   */
   const [near, setNear] = useState(false);
   /** The checkout fills the middle of the screen. */
   const [inView, setInView] = useState(false);
@@ -109,6 +119,34 @@ export function PaywallController(p: PaywallProps) {
   const [offerAt, setOfferAt] = useState<number | null>(null);
   const opened = useRef(false);
   const router = useRouter();
+  /** First unlock tap (performance.now()), and whether the form was already mounted then. */
+  const tapAt = useRef<number | null>(null);
+  const mountedAtTap = useRef(false);
+  /** The card fields have reported ready. */
+  const formReady = useRef(false);
+  /** A tap landed before the form was ready: scroll to it once more when it is, unless they scroll themselves first. */
+  const reScroll = useRef(false);
+
+  // Preload the payment form once the page is idle, so an unlock tap lands on ready fields.
+  useEffect(() => {
+    const load = () => setNear(true);
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(load, { timeout: 2500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const t = setTimeout(load, 1500);
+    return () => clearTimeout(t);
+  }, []);
+
+  // Their own scrolling or keys after a tap drop the pending re-scroll. These fire before the click of the same gesture.
+  useEffect(() => {
+    const events = ['wheel', 'touchmove', 'keydown'] as const;
+    const cancel = () => {
+      reScroll.current = false;
+    };
+    events.forEach((e) => window.addEventListener(e, cancel, { capture: true, passive: true }));
+    return () => events.forEach((e) => window.removeEventListener(e, cancel, true));
+  }, []);
 
   useEffect(() => {
     const el = section.current;
@@ -139,6 +177,7 @@ export function PaywallController(p: PaywallProps) {
     const events = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
     const on = () => {
       setActive(true);
+      setNear(true); // their first input: load the payment form now
       off();
     };
     const off = () => events.forEach((e) => window.removeEventListener(e, on, true));
@@ -210,10 +249,27 @@ export function PaywallController(p: PaywallProps) {
 
   function goToCheckout(from: string, item: string | null = null) {
     track('cta_tap', { cta: 'unlock', from, item }, p.scanId);
+    if (tapAt.current === null) {
+      tapAt.current = performance.now();
+      mountedAtTap.current = near;
+    }
+    if (!formReady.current) reScroll.current = true;
     setNear(true);
     markViewed('cta');
     markOpened();
     requestAnimationFrame(scrollToForm); // after the tapped item's name is in: that line sits above the form and moves it
+  }
+
+  /** The card fields are ready: measured once, and a tap that came too early lands on the finished form. */
+  function onFormReady() {
+    if (formReady.current) return;
+    formReady.current = true;
+    const tapped = tapAt.current;
+    track('checkout_ready', { ms_since_tap: tapped === null ? null : Math.round(performance.now() - tapped), preloaded: tapped === null || mountedAtTap.current }, p.scanId);
+    if (reScroll.current) {
+      reScroll.current = false;
+      requestAnimationFrame(scrollToForm);
+    }
   }
 
   return (
@@ -233,6 +289,7 @@ export function PaywallController(p: PaywallProps) {
         setOffer(null);
       }}
       onOpened={markOpened}
+      onFormReady={onFormReady}
       onFinish={(url) => void dropBackGuard().then(() => router.replace(url))}
     />
   );
@@ -279,10 +336,36 @@ function InlineCheckout(
     /** The server couldn't honour it: back to the flat price. */
     onOfferGone: () => void;
     onOpened: () => void;
+    onFormReady: () => void;
     onFinish: (url: string) => void;
   },
 ) {
   const [today] = useState(() => new Date());
+  /** This attempt's Stripe.js. "Try again" swaps in a fresh one and remounts <Elements> (keyed by attempt). */
+  const [stripe, setStripe] = useState(() => ({ promise: stripePromise, attempt: 0 }));
+  /** The payment form didn't load: Stripe.js is missing, or the card fields reported a load error. */
+  const [loadFailed, setLoadFailed] = useState(false);
+  function failLoad(stage: 'stripe_js' | 'payment_element', message?: string) {
+    setLoadFailed(true);
+    track('checkout_load_error', { stage, attempt: stripe.attempt, ...(message ? { message: message.slice(0, 120) } : {}) }, p.scanId);
+  }
+  // Only once the form is wanted.
+  useEffect(() => {
+    if (!p.ready || !stripe.promise) return;
+    let live = true;
+    void stripe.promise.then((s) => {
+      if (live && !s) failLoad('stripe_js');
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.ready, stripe]);
+  function retryLoad() {
+    track('cta_tap', { cta: 'checkout_retry', attempt: stripe.attempt + 1 }, p.scanId);
+    setLoadFailed(false);
+    setStripe((s) => ({ promise: loadStripeJs(), attempt: s.attempt + 1 }));
+  }
   /** What this browser can pay with, for the trust row. null until Stripe says so, or an in-app browser rules wallets out. */
   const [wallet, setWallet] = useState<Wallet | null>(null);
   useEffect(() => {
@@ -379,10 +462,22 @@ function InlineCheckout(
           {p.offer && p.canPay && <FirstYearOffer offer={p.offer} applied={p.intro} expiresAt={p.expiresAt} onApply={p.onApply} />}
           {!p.canPay ? (
             <p className="pt-5 text-[15px] leading-relaxed text-warn-ink">{p.payBlockedReason}</p>
-          ) : !stripePromise ? (
+          ) : !stripe.promise ? (
             <p className="pt-5 text-[15px] leading-relaxed text-warn-ink">Stripe publishable key missing (NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY).</p>
+          ) : loadFailed ? (
+            <div role="alert" className="flex min-h-[480px] flex-col justify-center py-6">
+              <p className="text-[15px] leading-relaxed text-warn-ink">The payment form didn&apos;t load. Check your connection or turn off your ad blocker, then try again.</p>
+              <button type="button" onClick={retryLoad} className="btn-primary mt-5">
+                Try again
+              </button>
+              {p.supportEmail && (
+                <p className="mt-4 text-[13px] leading-relaxed text-mute">
+                  Still not loading? Email <a href={`mailto:${p.supportEmail}`} className="link">{p.supportEmail}</a> and we&apos;ll help.
+                </p>
+              )}
+            </div>
           ) : p.ready ? (
-            <Elements stripe={stripePromise} options={options}>
+            <Elements key={stripe.attempt} stripe={stripe.promise} options={options}>
               <Checkout
                 scanId={p.scanId}
                 name={p.name}
@@ -393,11 +488,14 @@ function InlineCheckout(
                 onOfferGone={p.onOfferGone}
                 onOpened={p.onOpened}
                 onWallet={setWallet}
+                onReady={p.onFormReady}
+                onLoadFailed={(message) => failLoad('payment_element', message)}
                 onFinish={p.onFinish}
               />
             </Elements>
           ) : (
-            <div className="flex h-[480px] items-center justify-center text-mute">
+            // About the height of the finished form, so a tap that lands here lands where the form will be.
+            <div className="flex h-[820px] items-center justify-center text-mute">
               <Spinner />
             </div>
           )}
@@ -474,6 +572,10 @@ function Checkout(p: {
   onOpened: () => void;
   /** Tells the trust row what this browser can pay with. */
   onWallet: (w: Wallet) => void;
+  /** The card fields are ready to type in. */
+  onReady: () => void;
+  /** The card fields couldn't load. */
+  onLoadFailed: (message?: string) => void;
   onFinish: (url: string) => void;
 }) {
   const stripe = useStripe();
@@ -488,7 +590,8 @@ function Checkout(p: {
   const bought = { scanId: p.scanId, plan: 'basic_year', plan_code: planCode('basic_year', due), amount_cents: due };
   /** We already know their address: one line instead of a field, until they ask to change it. */
   const [editEmail, setEditEmail] = useState(!isEmail(p.email));
-  const [name, setName] = useState('');
+  /** Holds the card fields' space until Stripe has drawn them, so nothing below jumps. */
+  const [cardReady, setCardReady] = useState(false);
   /** The withdrawal box. Always starts unticked, and no payment starts without it. */
   const [waived, setWaived] = useState(false);
   const [askWaiver, setAskWaiver] = useState(false);
@@ -629,7 +732,7 @@ function Checkout(p: {
         clientSecret: data.clientSecret,
         confirmParams: {
           return_url: `${location.origin}/s/${p.scanId}/report?purchase=${data.purchaseId}&new=1`,
-          ...(!wallet ? { payment_method_data: { billing_details: { email: payEmail, ...(name.trim() ? { name: name.trim() } : {}) } } } : {}),
+          ...(!wallet ? { payment_method_data: { billing_details: { email: payEmail } } } : {}),
         },
         redirect: 'if_required',
       });
@@ -797,26 +900,17 @@ function Checkout(p: {
               </button>
             </p>
           )}
-          <div className="mb-3">
-            <label htmlFor="checkout-name" className="mb-1.5 block text-[14px] text-mute">Name on card</label>
-            <input
-              id="checkout-name"
-              type="text"
-              autoComplete="cc-name"
-              spellCheck={false}
-              maxLength={120}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="field h-12 px-3! text-[16px]"
-            />
-          </div>
-          <div ref={fields}>
-          {/* Name and email are ours, and a billing address is only asked for when the payment can't work without it. Wallets have their own buttons above.
+          <div ref={fields} className={cardReady ? undefined : 'min-h-[240px]'}>
+          {/* Email is ours, and a billing address is only asked for when the payment can't work without it. Wallets have their own buttons above.
               Stripe's own renewal sentence for cards is off: it would sit above the button, and <Terms> below says it in full. */}
           <PaymentElement
             options={{ layout: 'tabs', terms: { card: 'never' }, wallets: { applePay: 'never', googlePay: 'never', link: 'never' }, defaultValues: { billingDetails: { email: p.email } }, fields: { billingDetails: { email: 'never', address: 'if_required' } } }}
             onFocus={onCardFocus}
-            onLoadError={(e) => setError({ message: e.error?.message ?? 'Card form could not load.' })}
+            onReady={() => {
+              setCardReady(true);
+              p.onReady();
+            }}
+            onLoadError={(e) => p.onLoadFailed(e.error?.message)}
           />
           </div>
           <button

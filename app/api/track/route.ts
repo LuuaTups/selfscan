@@ -7,6 +7,7 @@ const ALLOWED = new Set([
   'screen_view', 'cta_tap', 'share', 'share_fail', 'signin_tap',
   'concern',
   'paywall_plan', 'paywall_bump', 'consent_tick', 'wallets', 'card_open', 'checkout_error', 'pay_other_method',
+  'checkout_ready', 'checkout_load_error',
   'upsell_view', 'upsell_decline', 'fix_toggle', 'fix_link',
   'ownership_confirm', 'check_source_click', 'locked_row_tap',
   'exit_offer_shown', 'paywall_back_downsell', 'paywall_idle_downsell',
