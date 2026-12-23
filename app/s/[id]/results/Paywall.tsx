@@ -23,6 +23,8 @@ const STRIPE_KEY = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
 const loadStripeJs = () => (STRIPE_KEY ? loadStripe(STRIPE_KEY).catch(() => null) : null);
 /** Started with the page; "Try again" makes a fresh one (loadStripe forgets a failed script load). */
 const stripePromise = loadStripeJs();
+/** How long Stripe.js and the card fields get to become ready, per attempt, before the "Try again" screen. */
+const LOAD_TIMEOUT_MS = 20_000;
 /** "$0.99": today and at every renewal. */
 const PRICE = money(YEARLY.amount, YEARLY.currency);
 /** "$1.99": the optional AI deep read, once. */
@@ -343,11 +345,50 @@ function InlineCheckout(
   const [today] = useState(() => new Date());
   /** This attempt's Stripe.js. "Try again" swaps in a fresh one and remounts <Elements> (keyed by attempt). */
   const [stripe, setStripe] = useState(() => ({ promise: stripePromise, attempt: 0 }));
-  /** The payment form didn't load: Stripe.js is missing, or the card fields reported a load error. */
+  /** The payment form didn't load: Stripe.js is missing, the card fields reported a load error, or neither was ready in time. */
   const [loadFailed, setLoadFailed] = useState(false);
-  function failLoad(stage: 'stripe_js' | 'payment_element', message?: string) {
+  /** The attempt that already failed (one error screen and one event per attempt, whichever cause came first). */
+  const failedAttempt = useRef<number | null>(null);
+  /** The attempt whose card fields reported ready. From then on nothing replaces the form: they may be typing in it. */
+  const readyAttempt = useRef<number | null>(null);
+  const loadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function failLoad(stage: 'stripe_js' | 'payment_element' | 'timeout', extra: { message?: string; reason?: 'timeout'; stripe_js?: boolean } = {}) {
+    if (failedAttempt.current === stripe.attempt || readyAttempt.current === stripe.attempt) return;
+    failedAttempt.current = stripe.attempt;
     setLoadFailed(true);
-    track('checkout_load_error', { stage, attempt: stripe.attempt, ...(message ? { message: message.slice(0, 120) } : {}) }, p.scanId);
+    const { message, ...rest } = extra;
+    track('checkout_load_error', { stage, attempt: stripe.attempt, ...rest, ...(message ? { message: message.slice(0, 120) } : {}) }, p.scanId);
+  }
+  /** The form is being loaded for this attempt (and isn't showing the error). */
+  const loading = p.ready && p.canPay && !!stripe.promise && !loadFailed;
+  // A form that is neither ready nor failed after LOAD_TIMEOUT_MS gets the "Try again" screen. Per attempt: "Try again"
+  // starts a fresh timer. Never once the card fields are ready, and never while a payment (e.g. a wallet sheet) is running.
+  useEffect(() => {
+    if (!loading || readyAttempt.current === stripe.attempt) return;
+    const attempt = stripe.attempt;
+    let jsLoaded = false;
+    void stripe.promise?.then((s) => {
+      jsLoaded = !!s;
+    });
+    const t = setTimeout(() => {
+      loadTimer.current = null;
+      if (readyAttempt.current === attempt || isPaying()) return;
+      failLoad('timeout', { reason: 'timeout', stripe_js: jsLoaded });
+    }, LOAD_TIMEOUT_MS);
+    loadTimer.current = t;
+    return () => {
+      clearTimeout(t);
+      if (loadTimer.current === t) loadTimer.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, stripe]);
+  function onFormReady() {
+    readyAttempt.current = stripe.attempt;
+    if (loadTimer.current) {
+      clearTimeout(loadTimer.current);
+      loadTimer.current = null;
+    }
+    p.onFormReady();
   }
   // Only once the form is wanted.
   useEffect(() => {
@@ -450,8 +491,8 @@ function InlineCheckout(
               ))}
             </ul>
 
-            {/* 5. Trust row. Apple Pay is swapped out once we know this browser doesn't offer it. */}
-            <p className="mt-7 border-t border-line pt-4 text-[14px] leading-snug text-silver">{['Stripe', WALLET_LABEL[wallet ?? 'apple'], 'Cancel anytime'].join(' · ')}</p>
+            {/* 5. Trust row. Apple Pay is swapped out once we know this browser doesn't offer it. Stripe is named once, above the pay buttons. */}
+            <p className="mt-7 border-t border-line pt-4 text-[14px] leading-snug text-silver">{[WALLET_LABEL[wallet ?? 'apple'], 'Cancel anytime'].join(' · ')}</p>
           </div>
         </div>
 
@@ -488,8 +529,8 @@ function InlineCheckout(
                 onOfferGone={p.onOfferGone}
                 onOpened={p.onOpened}
                 onWallet={setWallet}
-                onReady={p.onFormReady}
-                onLoadFailed={(message) => failLoad('payment_element', message)}
+                onReady={onFormReady}
+                onLoadFailed={(message) => failLoad('payment_element', { message })}
                 onFinish={p.onFinish}
               />
             </Elements>
@@ -502,7 +543,7 @@ function InlineCheckout(
           </div>
 
           {p.unlocksThisWeek != null && <p className="mt-5 border-t border-line pt-4 text-[13px] text-silver">{p.unlocksThisWeek.toLocaleString('en-US')} people unlocked their report this week</p>}
-          <p className="mt-4 border-t border-line pt-4 text-[13px] leading-relaxed text-mute">Encrypted by Stripe · public sources only · your search is deleted after 30 days · cancel anytime from your account page</p>
+          <p className="mt-4 border-t border-line pt-4 text-[13px] leading-relaxed text-mute">Public sources only · your search is deleted after 30 days · cancel anytime from your account page</p>
           </div>
         </div>
       </div>
@@ -802,7 +843,12 @@ function Checkout(p: {
         </label>
       )}
 
-      <div ref={express} className="mt-5 scroll-mt-20">
+      {/* The one line about who takes the payment and what happens after it, directly above every way to pay. */}
+      <p className="mt-5 flex items-center gap-2 text-[13px] leading-snug text-silver">
+        <IconLock size={14} className="shrink-0" /> Secure payment by Stripe · Your report opens right after payment
+      </p>
+
+      <div ref={express} className="mt-4 scroll-mt-20">
         <ExpressCheckoutElement
           options={{
             buttonHeight: 52,
