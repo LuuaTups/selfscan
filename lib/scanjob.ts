@@ -61,56 +61,93 @@ async function run(scan: ScanRow) {
   let reported = 0;
   /** Without the directories nothing was matched on. */
   const found = new Set<string>();
-  for await (const ev of provider.searchPerson({ name: scan.name, city: scan.city ?? undefined, extra: scan.extra ?? undefined })) {
-    switch (ev.type) {
-      case 'plan':
-        for (const s of ev.sources) {
-          await q(
-            `insert into scan_sources (scan_id, source_id, name, domain, status, seq) values ($1,$2,$3,$4,'queued',$5) on conflict do nothing`,
-            [scan.id, s.id, s.name, s.domain, seq++],
-          );
-        }
-        await q('update scans set progress_total = $2 where id = $1', [scan.id, ev.sources.length]);
-        break;
-      case 'source_start':
-        await q(
-          `insert into scan_sources (scan_id, source_id, name, domain, status, seq) values ($1,$2,$3,$4,'checking',$5)
-           on conflict (scan_id, source_id) do update set status = 'checking'`,
-          [scan.id, ev.source.id, ev.source.name, ev.source.domain, seq++],
-        );
-        break;
-      case 'source_done':
-        await q(`update scan_sources set status = 'done', hits = $3 where scan_id = $1 and source_id = $2`, [scan.id, ev.source.id, ev.hits]);
-        await q(
-          `update scans set progress_done = (select count(*) from scan_sources where scan_id = $1 and status = 'done') where id = $1`,
-          [scan.id],
-        );
-        await new Promise((r) => setTimeout(r, paceMs(scan.id, ev.source.id, reported++)));
-        break;
-      case 'candidate':
-        await q(
-          `insert into candidates (scan_id, id, name, location, headline, photo_url, sources) values ($1,$2,$3,$4,$5,$6,$7::jsonb)
-           on conflict (scan_id, id) do update set sources = excluded.sources, location = excluded.location, headline = excluded.headline`,
-          [scan.id, ev.candidate.id, ev.candidate.name, ev.candidate.location ?? null, ev.candidate.headline ?? null, ev.candidate.photoUrl ?? null, JSON.stringify(ev.candidate.sources)],
-        );
-        break;
-      case 'finding': {
-        const f = ev.finding;
-        await q(
-          `insert into findings (id, scan_id, candidate_id, category, source_name, source_domain, title, snippet, url, surprise, confidence, signal)
-           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict (id) do update set candidate_id = excluded.candidate_id`,
-          [`${scan.id}_${f.id}`, scan.id, f.candidateId, f.category, f.sourceName, f.sourceDomain, f.title, f.snippet ?? null, f.url ?? null, f.surprise, f.confidence ?? null, f.signal ?? null],
-        );
-        if (!isCoverage(f)) found.add(f.id);
-        break;
+
+  // Source rows are marked done one at a time at the paced rhythm (paceMs) by this second loop. Everything else (findings,
+  // people, photos) is written the moment the search yields it, so the scan screen shows what is already found while the
+  // source list is still being revealed. The pause used to sit in the loop below, where it held back every later finding too.
+  const reveals: { id: string; hits: number }[] = [];
+  let wake: (() => void) | null = null;
+  let ended = false;
+  const nudge = () => {
+    wake?.();
+    wake = null;
+  };
+  const revealer = (async () => {
+    for (;;) {
+      const next = reveals.shift();
+      if (!next) {
+        if (ended) return;
+        await new Promise<void>((r) => (wake = r));
+        continue;
       }
-      case 'images':
-        await q('update scans set discovered_images = $2::jsonb where id = $1', [scan.id, JSON.stringify(parseImages(ev.urls))]);
-        break;
-      case 'done':
-        break;
+      await q(`update scan_sources set status = 'done', hits = $3 where scan_id = $1 and source_id = $2`, [scan.id, next.id, next.hits]);
+      await q(
+        `update scans set progress_done = (select count(*) from scan_sources where scan_id = $1 and status = 'done') where id = $1`,
+        [scan.id],
+      );
+      await new Promise((r) => setTimeout(r, paceMs(scan.id, next.id, reported++)));
     }
+  })();
+  // Awaited after the search; a failed write must not be an unhandled rejection before that.
+  revealer.catch(() => {});
+
+  try {
+    for await (const ev of provider.searchPerson({ name: scan.name, city: scan.city ?? undefined, extra: scan.extra ?? undefined })) {
+      switch (ev.type) {
+        case 'plan':
+          for (const s of ev.sources) {
+            await q(
+              `insert into scan_sources (scan_id, source_id, name, domain, status, seq) values ($1,$2,$3,$4,'queued',$5) on conflict do nothing`,
+              [scan.id, s.id, s.name, s.domain, seq++],
+            );
+          }
+          await q('update scans set progress_total = $2 where id = $1', [scan.id, ev.sources.length]);
+          break;
+        case 'source_start':
+          await q(
+            `insert into scan_sources (scan_id, source_id, name, domain, status, seq) values ($1,$2,$3,$4,'checking',$5)
+             on conflict (scan_id, source_id) do update set status = 'checking'`,
+            [scan.id, ev.source.id, ev.source.name, ev.source.domain, seq++],
+          );
+          break;
+        case 'source_done':
+          // Revealed at the paced rhythm by the loop above; the search goes on being read meanwhile.
+          reveals.push({ id: ev.source.id, hits: ev.hits });
+          nudge();
+          break;
+        case 'candidate':
+          await q(
+            `insert into candidates (scan_id, id, name, location, headline, photo_url, sources) values ($1,$2,$3,$4,$5,$6,$7::jsonb)
+             on conflict (scan_id, id) do update set sources = excluded.sources, location = excluded.location, headline = excluded.headline`,
+            [scan.id, ev.candidate.id, ev.candidate.name, ev.candidate.location ?? null, ev.candidate.headline ?? null, ev.candidate.photoUrl ?? null, JSON.stringify(ev.candidate.sources)],
+          );
+          break;
+        case 'finding': {
+          const f = ev.finding;
+          await q(
+            `insert into findings (id, scan_id, candidate_id, category, source_name, source_domain, title, snippet, url, surprise, confidence, signal)
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict (id) do update set candidate_id = excluded.candidate_id`,
+            [`${scan.id}_${f.id}`, scan.id, f.candidateId, f.category, f.sourceName, f.sourceDomain, f.title, f.snippet ?? null, f.url ?? null, f.surprise, f.confidence ?? null, f.signal ?? null],
+          );
+          if (!isCoverage(f)) found.add(f.id);
+          break;
+        }
+        case 'images':
+          await q('update scans set discovered_images = $2::jsonb where id = $1', [scan.id, JSON.stringify(parseImages(ev.urls))]);
+          break;
+        case 'done':
+          break;
+      }
+    }
+  } catch (e) {
+    reveals.length = 0; // the scan failed: no more rows are revealed
+    throw e;
+  } finally {
+    ended = true;
+    nudge();
   }
+  // Every source row is revealed before the scan counts as done, as before.
+  await revealer;
 
   // Candidates the provider announced only via findings still need a row.
   await q(

@@ -510,6 +510,16 @@ export const webProvider: SearchProvider = {
     const images = new Map<string, number>();
     const addImages = (urls: string[] | undefined, rank: number) => urls?.forEach((u) => images.set(u, Math.max(rank, images.get(u) ?? 0)));
     const RANK: Record<Confidence, number> = { sure: 3, likely: 2, possible: 1 };
+    // The photos so far, best first, sent again whenever they change: after the first checks and as each group comes in, not
+    // only at the end. Same picks as the final list (the last one sent), only earlier.
+    let sentImages = '';
+    const imagesEvent = (): SourceEvent | null => {
+      const urls = [...images].sort((a, b) => b[1] - a[1]).map(([u]) => u).slice(0, MAX_IMAGES);
+      const key = urls.join('\n');
+      if (!urls.length || key === sentImages) return null;
+      sentImages = key;
+      return { type: 'images', urls };
+    };
     const judge = (r: WebResult): Confidence | null => (r.exact ? 'sure' : mentionsTarget(r, tokens, email, variants));
     // Without a Tavily key there is nothing to ration: every query goes down the whole chain.
     const backends = configuredBackends();
@@ -574,6 +584,9 @@ export const webProvider: SearchProvider = {
       yield { type: 'finding', finding };
     }
 
+    const early = imagesEvent(); // Gravatar and the direct lookups
+    if (early) yield early;
+
     /** Findings that did not come from the web search. */
     const free = findings.length;
     const pending = new Map(runs.map((r, i) => [i, r.promise.then((res) => ({ i, res }))]));
@@ -636,12 +649,15 @@ export const webProvider: SearchProvider = {
           if (s) yield { type: 'source_done', source: { id: s.id, name: s.name, domain: s.domain }, hits: totalHits.get(sid) ?? 0 };
         }
       }
+      const more = imagesEvent(); // this group's photos (and any added while it was read)
+      if (more) yield more;
     }
     console.log(`[search] ${deep ? 'deep' : 'free'} scan: tavily queries=${usage.tavily}, fallback queries=${usage.fallback}, direct lookups=${direct.lookups}`);
     // Every query failed (out of credits / outage): say so — an empty result would wrongly read as "nothing found".
     // The same when nothing came up and half of the search never ran.
     if (failedGroups === runs.length || (findings.length === free && failedGroups * 2 >= runs.length)) throw new SearchUnavailable();
-    if (images.size) yield { type: 'images', urls: [...images].sort((a, b) => b[1] - a[1]).map(([u]) => u).slice(0, MAX_IMAGES) };
+    const last = imagesEvent(); // the final list; nothing to send if it is the one sent with the last group
+    if (last) yield last;
 
     // Attribute findings to people: LinkedIn profile → its own person; others by shared location/employer words.
     if (people.length <= 1) {

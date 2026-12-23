@@ -25,5 +25,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|robots.txt|fonts/|api/stripe/webhook|api/cron).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|robots.txt|grain.png|fonts/|api/stripe/webhook|api/cron).*)'],
 };

@@ -1,3 +1,4 @@
+import { preload } from 'react-dom';
 import { Accent } from './Accent';
 
 /**
@@ -5,6 +6,8 @@ import { Accent } from './Accent';
  * side by side on the same columns as the scope ledger under them. Film grain, no glow.
  */
 export function HeroStage({ title, sub, form, children }: { title: string; sub: string; form: React.ReactNode; /** the ledger */ children?: React.ReactNode }) {
+  // The grain tile (app/globals.css → .grain, 7 KB) is the largest thing painted here: fetch it with the page, not after the CSS.
+  preload('/grain.png', { as: 'image', fetchPriority: 'high' });
   const long = title.length > 56;
   return (
     <section className="relative isolate pb-14 pt-10 sm:pt-16 md:pb-20 lg:pt-20">

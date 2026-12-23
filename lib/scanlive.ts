@@ -9,7 +9,8 @@ import type { Finding, Signal } from './search/types';
 // (some proxies buffer event streams, so the client switches to polling when nothing arrives).
 
 export type LiveSource = { id: string; name: string; domain: string; status: string; hits: number };
-export type LiveHit = { id: string; category: string; sourceName: string; sourceDomain: string; breach: boolean; candidateId: string | null };
+/** One stored match, without its title, snippet or link: those stay sealed until the results page decides what to show. */
+export type LiveHit = { id: string; category: string; sourceName: string; sourceDomain: string; breach: boolean; possible: boolean; candidateId: string | null };
 export type LivePerson = { id: string; location: string | null; headline: string | null; hits: number };
 export type LiveSnapshot = {
   status: 'created' | 'scanning' | 'done' | 'failed';
@@ -51,9 +52,9 @@ export async function scanSnapshot(id: string): Promise<LiveSnapshot | null> {
       'select source_id, name, domain, status, hits from scan_sources where scan_id = $1 order by seq',
       [id],
     ),
-    q<{ id: string; category: string; source_name: string; source_domain: string; signal: Signal | null; candidate_id: string | null }>(
+    q<{ id: string; category: string; source_name: string; source_domain: string; signal: Signal | null; confidence: string | null; candidate_id: string | null }>(
       // Directories nothing was matched on are not hits
-      `select id, category, source_name, source_domain, signal, candidate_id from findings where scan_id = $1 and signal is distinct from 'coverage' order by created_at, id`,
+      `select id, category, source_name, source_domain, signal, confidence, candidate_id from findings where scan_id = $1 and signal is distinct from 'coverage' order by created_at, id`,
       [id],
     ),
     q<{ id: string; location: string | null; headline: string | null }>('select id, location, headline from candidates where scan_id = $1 order by id', [id]),
@@ -68,7 +69,7 @@ export async function scanSnapshot(id: string): Promise<LiveSnapshot | null> {
     progress: { done: s.progress_done, total: s.progress_total },
     sources: outcome ? finalSources(live, outcome.findings) : live,
     // Only metadata while scanning — the content is revealed (or blurred) on the results screen.
-    hits: findings.map((f) => ({ id: f.id, category: f.category, sourceName: f.source_name, sourceDomain: f.source_domain, breach: isBreach({ signal: f.signal ?? undefined }), candidateId: f.candidate_id })),
+    hits: findings.map((f) => ({ id: f.id, category: f.category, sourceName: f.source_name, sourceDomain: f.source_domain, breach: isBreach({ signal: f.signal ?? undefined }), possible: f.confidence === 'possible', candidateId: f.candidate_id })),
     people: people.map((p) => ({ ...p, hits: findings.filter((f) => f.candidate_id === p.id).length })),
     photos: parseImages(s.photos).length,
     summary: outcome && { found: outcome.counts.found, images: outcome.counts.images, breaches: outcome.counts.breaches, brokers: outcome.counts.brokers },

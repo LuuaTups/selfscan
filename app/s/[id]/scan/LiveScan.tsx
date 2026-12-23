@@ -11,7 +11,8 @@ import { isEmail } from '@/lib/target';
 import { ExposureMap, isBrokerSource, type MapSource } from './ExposureMap';
 
 type Src = { id: string; name: string; domain: string; status: string; hits: number };
-type Hit = { id: string; category: string; sourceName: string; sourceDomain: string; breach?: boolean };
+/** A stored match: where and what kind only. Its title and link stay sealed (lib/scanlive.ts). */
+type Hit = { id: string; category: string; sourceName: string; sourceDomain: string; breach?: boolean; possible?: boolean };
 type Person = { id: string; location: string | null; headline: string | null; hits: number };
 /** The counts of the results page (lib/outcome.ts), sent when the scan is done. */
 type Summary = { found: number; images: number; breaches: number; brokers: number };
@@ -48,7 +49,23 @@ const HOLD_MS = 12_000;
 /** Time for the released bar to be seen reaching 100% before the results open. */
 const RELEASE_MS = 600;
 
-const EMPTY: Snap = { status: 'scanning', progress: { done: 0, total: 0 }, sources: [], hits: [], people: [], photos: 0, summary: null, next: null };
+/** The newest finds listed while the scan runs. */
+const LIVE_ROWS = 4;
+
+/** The same kind names as the sealed rows on the results page (lib/view.ts → badgeOf), from the source and category alone. */
+function kindLabel(h: Hit) {
+  const kind = h.breach ? 'Breach exposure' : h.category === 'broker' ? 'Broker index' : h.category === 'photo' ? 'Cached photo' : h.sourceDomain === 'web.archive.org' ? 'Archived page' : h.category === 'mention' ? 'Web trace' : 'Public profile';
+  return h.possible ? `${kind}, possible match` : kind;
+}
+
+/** A bar of a different length per find, from its id only. */
+function barWidth(id: string) {
+  let n = 7;
+  for (const c of id) n = (n * 31 + c.charCodeAt(0)) % 9973;
+  return 28 + (n % 36);
+}
+
+const EMPTY: Snap ={ status: 'scanning', progress: { done: 0, total: 0 }, sources: [], hits: [], people: [], photos: 0, summary: null, next: null };
 
 function upsert<T extends { id: string }>(list: T[], item: T) {
   const i = list.findIndex((x) => x.id === item.id);
@@ -180,10 +197,14 @@ export function LiveScan({
   }, [shown, nextId]);
 
   const total = Math.max(snap.sources.length, snap.progress.total);
-  const revealedDomains = new Set(revealed.map((s) => s.domain));
-  /** Final: the results page's own number. While it runs: raw matches, before other people's are dropped. */
+  /**
+   * Final: the results page's own number. While it runs: every match stored so far, the moment it is stored, before other
+   * people's are dropped. Not tied to the source rows below: those are revealed at a steady pace and a match on an ordinary
+   * website belongs to the open-web row, which is often the last one in, so counting them kept this at 0 for most of the scan.
+   */
   const final = allShown ? snap.summary : null;
-  const hitCount = final ? final.found : revealed.reduce((a, s) => a + s.hits, 0);
+  const raw = snap.hits;
+  const hitCount = final ? final.found : raw.length;
   const scanPct = allShown ? 100 : total ? Math.min(99, Math.round((shown / total) * 100)) : 0;
   const holding = !released && snap.status !== 'failed' && scanPct > HOLD_AT;
   const pct = holding ? HOLD_AT : scanPct;
@@ -191,11 +212,8 @@ export function LiveScan({
   const checking = snap.sources.filter((s) => !revealed.includes(s)).slice(0, 2);
   // The ticker names only sources the scan has actually started on, never ones still queued.
   const active = checking.some((s) => s.status !== 'queued') ? checking.filter((s) => s.status !== 'queued') : checking.slice(0, 1);
-  // Findings on ordinary websites carry that site's own domain; the list shows those as "Web pages" / "News".
-  const listedDomains = new Set(snap.sources.map((s) => s.domain));
-  const webRevealed = revealed.some((s) => s.id === 'web' || s.id === 'news');
-  const shownHits = snap.hits.filter((h) => (listedDomains.has(h.sourceDomain) ? revealedDomains.has(h.sourceDomain) : webRevealed));
-  const earlyHit = snap.hits.find((h) => h.category === 'social' && revealedDomains.has(h.sourceDomain)) ?? null;
+  // The newest real finds, while the scan runs. Once it is done the results page's own numbers take over.
+  const latest = allShown ? [] : raw.slice(-LIVE_ROWS).reverse();
 
   useEffect(() => {
     if (!holding) return;
@@ -234,7 +252,7 @@ export function LiveScan({
   const started = snap.sources.length > 0;
   const byEmail = isEmail(name);
   // Same kinds and names as the figures on the results page. Photos are images, counted apart; the other three add up to the number above.
-  const sofar = { images: snap.photos, breaches: shownHits.filter((h) => h.breach).length, brokers: shownHits.filter((h) => h.category === 'broker' && !h.breach).length };
+  const sofar = { images: snap.photos, breaches: raw.filter((h) => h.breach).length, brokers: raw.filter((h) => h.category === 'broker' && !h.breach).length };
   const { images, breaches, brokers } = final ?? sofar;
   const tally = [
     { label: 'Indexed photos', n: images, hot: false },
@@ -333,14 +351,30 @@ export function LiveScan({
           </button>
         )}
 
-        {earlyHit && (
-          <div className="animate-rise flex items-center gap-3 border-b border-line py-4">
-            <Favicon domain={earlyHit.sourceDomain} size={22} />
-            <p className="flex-1 text-[15px]">
-              <b className="font-medium">Match on {earlyHit.sourceName}.</b> <span className="text-mute">Open to anyone, no login.</span>
+        {/* Real finds as they are stored, newest first: the site and kind only. Their content opens on the results page. */}
+        {!allShown && !failed && started && (
+          <section aria-label="Latest finds" className="border-b border-line pb-2 pt-4">
+            <p className="flex items-baseline justify-between gap-3 text-[13px] leading-snug text-mute">
+              <span>Latest finds</span>
+              {raw.length > LIVE_ROWS && <span className="tabular-nums text-dim">newest {LIVE_ROWS} of {raw.length}</span>}
             </p>
-            <span className="h-1.5 w-1.5 rounded-full bg-warn-ink" />
-          </div>
+            {latest.length ? (
+              <ul className="mt-1 divide-y divide-line">
+                {latest.map((h) => (
+                  <li key={h.id} className="animate-rise flex h-11 items-center gap-3">
+                    <Favicon domain={h.sourceDomain} size={17} />
+                    <span className="min-w-0 flex-1 truncate text-[15px]">
+                      <b className="font-medium">{h.breach ? h.sourceName : `Match on ${h.sourceName}`}</b>
+                      <span className={`text-[13.5px] ${h.breach || h.category === 'broker' ? 'text-danger-ink' : 'text-mute'}`}> · {kindLabel(h)}</span>
+                    </span>
+                    <span className="redact h-2.5! shrink-0 max-[359px]:hidden" style={{ width: `${barWidth(h.id)}px` }} role="img" aria-label="sealed until your results open" />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="py-2.5 text-[14px] leading-snug text-dim">Nothing found so far.</p>
+            )}
+          </section>
         )}
 
         {!email && hitCount > 0 && (

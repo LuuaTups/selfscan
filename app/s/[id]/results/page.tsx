@@ -12,6 +12,7 @@ import { addressClues } from '@/lib/handles';
 import { buildTeaser, caseNumber, lock, removalPlan } from '@/lib/view';
 import { getFlags } from '@/lib/flags';
 import { CONCERNS, DATA_RETENTION_DAYS, isConcern, PAYWALL_HEADLINES, SUPPORT_EMAIL, THRESHOLDS, YEARLY, YEARLY_PRICE } from '@/lib/config';
+import { PRICE_LINE } from '@/lib/consent';
 import { aiEnabled } from '@/lib/ai';
 import { paymentsAllowed, getSearchProvider } from '@/lib/search';
 import { statementDescriptor, stripeConfigured } from '@/lib/stripe';
@@ -197,7 +198,26 @@ export default async function Results({ params, searchParams }: { params: Promis
         </section>
       )}
 
-      <div className="mt-14 md:mt-24">
+      {/* Three short answers right above the checkout, collapsed: only terms the checkout itself states (lib/consent.ts, Paywall.tsx, /cancel). */}
+      <section aria-labelledby="unlock-faq" className="mt-14 md:mt-24">
+        <h2 id="unlock-faq" className="mb-2 text-[13px] leading-snug text-mute">Before you unlock</h2>
+        <Faq
+          compact
+          items={[
+            ['What do I get when I unlock?', 'Your full report: every finding unsealed, with the exact link, and removal links and steps for each one. The Deep Archive & Image Scan runs right after you pay and adds what it finds.'],
+            ['What does it cost?', `${PRICE_LINE}. The renewal date is printed under the pay button.`],
+            [
+              'How do I cancel?',
+              <>
+                Send a cancel request with the email you subscribed with, from your account page or{' '}
+                <Link href="/cancel" className="link">/cancel</Link>. Your subscription is cancelled within 2 business days, and there are no further charges after that.
+              </>,
+            ],
+          ]}
+        />
+      </section>
+
+      <div className="mt-8 md:mt-12">
         <PaywallController
           scanId={id}
           name={scan.name}

@@ -71,7 +71,8 @@ export function StickyUnlock({ scanId }: { scanId: string }) {
         className="group mx-auto flex max-w-[1180px] items-center justify-between gap-4 px-5 pt-2.5 md:px-8"
       >
         <span className="min-w-0 truncate text-[15px] text-silver">
-          <span className="num text-[16px] font-medium text-ink">{PRICE}</span> · opens right after payment
+          {/* Shorter on a phone, so it is never cut off next to the button */}
+          <span className="num text-[16px] font-medium text-ink">{PRICE}</span> · opens <span className="max-[479px]:hidden">right </span>after payment
         </span>
         <span className="btn-primary btn-danger min-h-[48px]! w-auto! shrink-0 px-7! group-hover:bg-[#d91a33] group-active:translate-y-px">Unlock</span>
       </a>

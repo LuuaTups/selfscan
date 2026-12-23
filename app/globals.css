@@ -133,7 +133,8 @@ summary::-webkit-details-marker {
     letter-spacing: -0.035em;
     font-variant-numeric: lining-nums;
   }
-  /* Film grain for the landing page: one small tile of monochrome noise, drawn once and repeated. */
+  /* Film grain for the landing page: one small pre-rendered tile of monochrome noise (public/grain.png, 7 KB, made by
+     scripts/make-grain.mjs), repeated. Not an SVG filter: that was slow to rasterize on phones, and this is the LCP element. */
   .grain {
     position: absolute;
     inset: 0 auto 0 50%;
@@ -144,7 +145,8 @@ summary::-webkit-details-marker {
     opacity: 0.06;
     -webkit-mask-image: linear-gradient(#000 55%, transparent);
     mask-image: linear-gradient(#000 55%, transparent);
-    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .93 0 0 0 0 .93 0 0 0 0 .95 0 0 0 1.6 -.55'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+    background: url('/grain.png') repeat;
+    background-size: 128px 128px;
   }
   /* 1px architectural rules */
   .hairline-t {
