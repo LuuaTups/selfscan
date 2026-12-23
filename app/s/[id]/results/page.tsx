@@ -17,7 +17,7 @@ import { statementDescriptor, stripeConfigured } from '@/lib/stripe';
 import { TrackView, MockBadge } from '@/components/ui';
 import { TrackAdEvent } from '@/components/Ads';
 import { TrackBehavior } from '@/components/AnalyticsTracker';
-import { ArchiveSweep, BlurredMediaPreview } from '@/components/BlurredMediaPreview';
+import { BlurredMediaPreview } from '@/components/BlurredMediaPreview';
 import { Faq } from '@/components/Faq';
 import { Footer } from '@/components/Footer';
 import { IconAlert } from '@/components/icons';
@@ -27,6 +27,7 @@ import { StakeCards } from './StakeCards';
 import { breakdown, hero, riskBadge, stakeCards, stats } from './summary';
 import { ExitIntent } from './ExitIntent';
 import { Dossier } from './Dossier';
+import { DeepArchive } from './DeepArchive';
 import { Directories } from './Directories';
 import { ScoreSimulator } from './ScoreSimulator';
 import { isEmail } from '@/lib/target';
@@ -137,11 +138,13 @@ export default async function Results({ params, searchParams }: { params: Promis
         </header>
       </div>
 
+      {/* What the paid deep scan searches, right under the first button: real areas, all locked */}
+      <DeepArchive scanId={id} found={total} sources={Number(sources?.n ?? 0)} brokers={t.directories} className="mt-10 md:mt-16" />
+
       <BlurredMediaPreview scanId={id} images={images} className="mt-14 md:mt-24" />
 
       <section aria-label="What is exposed" className="mt-14 border-b border-line md:mt-24">
         <StakeCards scanId={id} items={stakeCards(findings, order, why, teaser.hidden?.id)} />
-        {(images.length === 0 || low) && <ArchiveSweep scanId={id} />}
       </section>
 
       {/* What the lock is on: a real count, with what it is made of next to it */}
