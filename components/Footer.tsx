@@ -26,6 +26,7 @@ export function Footer({ billing = true }: { billing?: boolean } = {}) {
           <Link href="/account" className="py-1.5 hover:text-ink">Delete my data</Link>
           {billing && <Link href="/cancel" className="py-1.5 hover:text-ink">Cancel subscription</Link>}
           <Link href="/check-digital-footprint" className="col-span-2 py-1.5 hover:text-ink">Check your digital footprint</Link>
+          <Link href="/remove-personal-info-from-google" className="col-span-2 flex min-h-11 items-center hover:text-ink">Remove your info from Google</Link>
           <span className="col-span-2 py-1.5"><PrivacyChoices /></span>
         </nav>
       </div>
