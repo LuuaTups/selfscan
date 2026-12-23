@@ -30,6 +30,7 @@ import { Dossier } from './Dossier';
 import { DeepArchive } from './DeepArchive';
 import { Directories } from './Directories';
 import { ScoreSimulator } from './ScoreSimulator';
+import { LeakAlertsOptIn } from './LeakAlertsOptIn';
 import { isEmail } from '@/lib/target';
 import Link from 'next/link';
 
@@ -218,6 +219,9 @@ export default async function Results({ params, searchParams }: { params: Promis
           openOnLoad={sp.pay === '1' || sp.from === 'email'}
         />
       </div>
+
+      {/* A free second option, below the checkout and never above it. Prefilled only when the scan was of an email address. */}
+      <LeakAlertsOptIn scanId={id} defaultEmail={isEmail(scan.name) ? scan.name : null} className="mt-14 md:mt-20" />
 
       <section className="hairline-t mt-14 grid gap-x-16 gap-y-5 pt-9 md:mt-20 md:pt-12 lg:grid-cols-[1fr_2fr]">
         <h2 className="section-title">Before you decide</h2>

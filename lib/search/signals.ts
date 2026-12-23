@@ -17,7 +17,7 @@ type Draft = Omit<Finding, 'id' | 'candidateId'>;
 
 export const BREACH_SOURCE = { id: 'xposedornot', name: 'XposedOrNot breach index', domain: 'xposedornot.com' };
 
-type BreachInfo = { domain: string; year: string | null; exposed: string[]; passwords: boolean; sensitive: boolean };
+type BreachInfo = { name: string; domain: string; year: string | null; exposed: string[]; passwords: boolean; sensitive: boolean };
 
 const g = globalThis as unknown as { __breaches?: { at: number; list: Map<string, BreachInfo> } };
 
@@ -33,6 +33,7 @@ async function breachCatalog(): Promise<Map<string, BreachInfo> | null> {
     for (const b of rows) {
       const exposed = (Array.isArray(b.exposedData) ? b.exposedData : []).filter((x: unknown): x is string => typeof x === 'string');
       list.set(String(b.breachID).toLowerCase(), {
+        name: String(b.breachID),
         domain: /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(b.domain ?? '') ? String(b.domain).toLowerCase().replace(/^www\./, '') : '',
         year: /^(\d{4})/.exec(String(b.breachedDate ?? ''))?.[1] ?? null,
         exposed,
@@ -54,39 +55,73 @@ async function breachCatalog(): Promise<Map<string, BreachInfo> | null> {
  * we can't tell which those are, only the number is given.
  */
 export async function breachFindings(email: string): Promise<Draft[] | null> {
+  return (await cachedCheck(email))?.found ?? null;
+}
+
+/**
+ * Stable ids (XposedOrNot's breach names, lower-cased) of every breach the address is in, sensitive ones included, to compare
+ * one check with the next (lib/leak-alerts.ts). Same cache, limits and meaning as breachFindings: [] = in none, null = could
+ * not be checked.
+ */
+export async function breachKeys(email: string): Promise<string[] | null> {
+  return (await cachedCheck(email))?.keys ?? null;
+}
+
+export type NamedBreach = { name: string; domain: string; year: string | null; exposed: string[] };
+
+/** What may be said about these breaches in an email: sensitive ones, and any we know nothing about, only as a count. */
+export async function describeBreaches(keys: string[]): Promise<{ named: NamedBreach[]; unnamed: number }> {
+  const catalog = await breachCatalog();
+  const named: NamedBreach[] = [];
+  for (const k of keys) {
+    const info = catalog?.get(k);
+    if (info && !info.sensitive) named.push({ name: info.name, domain: info.domain, year: info.year, exposed: info.exposed });
+  }
+  return { named, unnamed: keys.length - named.length };
+}
+
+type Checked = { found: Draft[]; keys: string[] };
+
+async function cachedCheck(email: string): Promise<Checked | null> {
   if (process.env.BREACH_CHECK === 'off') return null;
   const had = recent.get(email);
-  if (had && Date.now() - had.at < 6 * 3600_000) return had.found;
+  if (had && Date.now() - had.at < 6 * 3600_000) return had;
   const found = await checkBreaches(email);
   if (found) {
     if (recent.size > 500) recent.clear();
-    recent.set(email, { at: Date.now(), found });
+    recent.set(email, { at: Date.now(), ...found });
   }
   return found;
 }
 
 /** The deep scan after a payment asks again within minutes: that shouldn't cost a second check of the daily 100. */
-const recent = new Map<string, { at: number; found: Draft[] }>();
+const recent = new Map<string, Checked & { at: number }>();
 
-async function checkBreaches(email: string): Promise<Draft[] | null> {
+async function checkBreaches(email: string): Promise<Checked | null> {
+  const r = await checkBreachList(email);
+  return r && { found: r.drafts, keys: r.names.map((n) => n.toLowerCase()) };
+}
+
+async function checkBreachList(email: string): Promise<{ drafts: Draft[]; names: string[] } | null> {
+  const none = { drafts: [], names: [] };
   try {
     const [res, catalog] = await Promise.all([
       fetch(`https://api.xposedornot.com/v1/check-email/${encodeURIComponent(email)}`, { signal: AbortSignal.timeout(LIMIT_MS) }),
       breachCatalog(),
     ]);
-    if (res.status === 404) return [];
+    if (res.status === 404) return none;
     if (!res.ok) throw new Error(`check-email ${res.status}`);
     const body = await res.json();
-    if (/not found/i.test(String(body?.Error ?? ''))) return [];
+    if (/not found/i.test(String(body?.Error ?? ''))) return none;
     if (!Array.isArray(body?.breaches)) throw new Error('check-email: unexpected answer');
     const names = [...new Set((body.breaches as unknown[]).flat().filter((x): x is string => typeof x === 'string' && !!x))];
-    if (!names.length) return [];
+    if (!names.length) return none;
 
     const base = { surprise: 0.97, confidence: 'sure' as const, url: 'https://xposedornot.com/' };
     if (!catalog)
-      return [{ ...base, category: 'mention', signal: 'breach', sourceName: 'XposedOrNot', sourceDomain: BREACH_SOURCE.domain, title: `Your email is in ${names.length} known data breach${names.length === 1 ? '' : 'es'}`, snippet: 'Source: XposedOrNot. Open the site and search your address to see which ones.' }];
+      return { names, drafts: [{ ...base, category: 'mention', signal: 'breach', sourceName: 'XposedOrNot', sourceDomain: BREACH_SOURCE.domain, title: `Your email is in ${names.length} known data breach${names.length === 1 ? '' : 'es'}`, snippet: 'Source: XposedOrNot. Open the site and search your address to see which ones.' }] };
 
-    return names
+    const drafts = names
       .flatMap((name) => {
         const info = catalog.get(name.toLowerCase());
         return info && !info.sensitive ? [{ name, info }] : [];
@@ -104,6 +139,7 @@ async function checkBreaches(email: string): Promise<Draft[] | null> {
         snippet: `Your email address is in this breach.${info.exposed.length ? ` The leaked data included: ${info.exposed.slice(0, 6).join(', ').toLowerCase()}.` : ''} Source: XposedOrNot.`,
         surprise: info.passwords ? 0.99 : 0.95,
       }));
+    return { drafts, names };
   } catch (e) {
     console.warn('[signals] breach check', String(e));
     return null;

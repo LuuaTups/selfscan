@@ -71,6 +71,19 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
        from cancel_requests where status <> 'open' order by created_at desc limit 30)`);
   const openRequests = cancelRequests.filter((r) => r.status === 'open').length;
 
+  // Free leak alerts (lib/leak-alerts.ts). Test rows (reserved domains such as @example.com) are counted apart, never mixed in.
+  const [leak] = await q<Row>(`
+    select
+      count(*) filter (where not is_test) as total,
+      count(*) filter (where not is_test and unsubscribed_at is null) as active,
+      count(*) filter (where not is_test and unsubscribed_at is not null) as unsubscribed,
+      count(*) filter (where not is_test and last_alert_at is not null) as alerted,
+      count(*) filter (where is_test) as test,
+      (select count(*) from events where created_at > ${since} and name = 'alert_optin_view') as views,
+      (select count(*) from events where created_at > ${since} and name = 'alert_optin_submit') as submits
+    from leak_alert_optins`);
+  const leakRecent = await q<Row>(`select email, consent_at, source, unsubscribed_at from leak_alert_optins where not is_test order by consent_at desc limit 10`);
+
   const f = funnel ?? {};
   const steps: [string, number][] = [
     ['Scans started', n(f.scans)],
@@ -150,6 +163,45 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
               </tbody>
             </table>
           </div>
+        )}
+      </section>
+
+      <section id="leak-alerts" className={`${card} mt-3 scroll-mt-4`}>
+        <h2 className="font-medium">Leak alerts</h2>
+        <p className="mt-1 text-[12px] text-mute">
+          Free weekly breach check from the results page. Form seen {n(leak?.views)} · signed up {n(leak?.submits)} ({days === 1 ? '24 h' : `${days} days`}).
+        </p>
+        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {(
+            [
+              ['Active', leak?.active],
+              ['Total', leak?.total],
+              ['Unsubscribed', leak?.unsubscribed],
+              ['Got an alert', leak?.alerted],
+            ] as const
+          ).map(([label, v]) => (
+            <div key={label}>
+              <p className="text-xs text-mute">{label}</p>
+              <p className="num text-xl font-medium">{n(v)}</p>
+            </div>
+          ))}
+        </div>
+        <p className="mt-1 text-[11px] text-mute">Test sign-ups (reserved domains, not counted above): {n(leak?.test)}</p>
+        {leakRecent.length === 0 ? (
+          <p className="mt-2 text-[13px] text-mute">No sign-ups yet.</p>
+        ) : (
+          <table className="mt-2 w-full">
+            <thead><tr><th className={th}>Signed up</th><th className={th}>Email</th><th className={th}>Source</th></tr></thead>
+            <tbody>
+              {leakRecent.map((r) => (
+                <tr key={String(r.email)} className={`border-t border-line align-top ${r.unsubscribed_at ? 'text-mute' : ''}`}>
+                  <td className={td}>{new Date(String(r.consent_at)).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} UTC</td>
+                  <td className={`${td} [overflow-wrap:anywhere]`}>{r.email}{r.unsubscribed_at && <span className="block text-[11px]">unsubscribed</span>}</td>
+                  <td className={td}>{r.source}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </section>
 

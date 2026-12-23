@@ -34,6 +34,24 @@ export async function unsubscribeLink(scanId: string) {
   return `${APP_URL}/api/unsubscribe?t=${token}`;
 }
 
+/**
+ * Unsubscribe from leak alerts only (lib/leak-alerts.ts). Its own claim (`la`), so it can't be read as a reminder or magic
+ * token and the other way round. No expiry: an alert can come many months after the email that carried the link.
+ */
+export async function leakAlertUnsubscribeLink(optinId: string) {
+  const token = await new SignJWT({ la: optinId }).setProtectedHeader({ alg: 'HS256' }).setIssuedAt().sign(secret());
+  return `${APP_URL}/api/leak-alerts/unsubscribe?t=${token}`;
+}
+
+export async function readLeakAlertUnsubscribe(token: string): Promise<string | null> {
+  try {
+    const { payload } = await jwtVerify(token, secret());
+    return typeof payload.la === 'string' ? payload.la : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function readUnsubscribe(token: string): Promise<string | null> {
   try {
     const { payload } = await jwtVerify(token, secret());

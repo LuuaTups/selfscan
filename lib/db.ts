@@ -262,6 +262,28 @@ alter table cancel_requests add column if not exists subscription_status text;
 alter table cancel_requests add column if not exists customer_emailed boolean not null default false;
 create index if not exists cancel_requests_status_idx on cancel_requests (status, created_at);
 create index if not exists cancel_requests_email_idx on cancel_requests (lower(email), created_at);
+
+-- Free leak alerts (lib/leak-alerts.ts): single opt-in from the results page, one row per address. Checked weekly against
+-- XposedOrNot; known_breaches is the last seen list of breach ids (null = no baseline yet). No foreign key on scan_id: scans are
+-- deleted after 30 days, the opt-in lasts until they unsubscribe. Unsubscribed rows are kept (so we never email again) and
+-- deleted 30 days later by /api/cron/cleanup.
+create table if not exists leak_alert_optins (
+  id text primary key,
+  email text not null,
+  scan_id text,
+  source text not null default 'results',
+  consent_at timestamptz not null default now(),
+  ip text,
+  is_test boolean not null default false,
+  known_breaches jsonb,
+  last_checked_at timestamptz,
+  last_alert_at timestamptz,
+  alerts_sent int not null default 0,
+  unsubscribed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists leak_alert_optins_email_idx on leak_alert_optins (lower(email));
+create index if not exists leak_alert_optins_due_idx on leak_alert_optins (last_checked_at);
 `;
 
 async function makeDriver(): Promise<Driver> {

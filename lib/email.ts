@@ -224,6 +224,76 @@ export function unsubscribedPage() {
 <h2>You're unsubscribed</h2><p style="color:#8e98a4">We won't send you any more reminders. Alerts and sign-in links for an active plan still arrive.</p></div>`;
 }
 
+// ---- Free leak alerts (lib/leak-alerts.ts). Plain on purpose: no countdowns, no price, no pressure. ----
+
+const leakFooter = (unsubscribe: string) => {
+  const address = process.env.COMPANY_ADDRESS || '';
+  return `<p style="font-size:12px;color:#8e98a4">You get this because you signed up for free leak alerts on ${esc(BRAND)}. We check once a week and only email when something new appears.
+<a href="${unsubscribe}" style="color:#dfe5eb">Unsubscribe from leak alerts</a>.${address ? `<br>${esc(address)}` : ''}</p>`;
+};
+
+/** Once, when an address signs up (or signs up again after unsubscribing). */
+export function leakAlertWelcomeEmail(d: { unsubscribe: string }) {
+  return {
+    subject: `You're signed up for free leak alerts`,
+    html: shell(`<h2>Leak alerts are on</h2>
+<p>You asked ${esc(BRAND)} for free leak alerts for this email address.</p>
+<p>Once a week we check whether the XposedOrNot public breach index newly lists this address in a data breach. We email you only if it does. Nothing else is sent to this list.</p>
+<p>Didn't sign up, or changed your mind? <a href="${d.unsubscribe}" style="color:#dfe5eb">Unsubscribe</a> and we won't email you again.</p>
+${leakFooter(d.unsubscribe)}`),
+  };
+}
+
+/** A breach that wasn't in the last check. Sensitive breaches (health, adult sites) are never named, only counted. */
+export function leakAlertEmail(d: {
+  named: { name: string; domain: string; year: string | null; exposed: string[] }[];
+  unnamed: number;
+  scanLink: string;
+  unsubscribe: string;
+}) {
+  const total = d.named.length + d.unnamed;
+  const one = total === 1;
+  const items = d.named
+    .map((b) => {
+      const where = [b.domain, b.year].filter(Boolean).join(', ');
+      const data = b.exposed.length ? ` Leaked data: ${esc(b.exposed.slice(0, 8).join(', ').toLowerCase())}.` : '';
+      return `<li style="margin:0 0 10px"><b>${esc(b.name)}</b>${where ? ` (${esc(where)})` : ''}.${data}</li>`;
+    })
+    .join('');
+  const rest = d.unnamed
+    ? `<p>${d.named.length ? `There ${d.unnamed === 1 ? 'is 1 more' : `are ${d.unnamed} more`}` : `There ${d.unnamed === 1 ? 'is 1' : `are ${d.unnamed}`}`} we don't name by email. Search your address on <a href="https://xposedornot.com/" style="color:#dfe5eb">xposedornot.com</a> to see ${d.unnamed === 1 ? 'it' : 'them'}.</p>`
+    : '';
+  return {
+    subject: one ? 'A data breach newly listed for your email address' : `${total} data breaches newly listed for your email address`,
+    html: shell(`<h2>${one ? 'A breach newly listed for your address' : `${total} breaches newly listed for your address`}</h2>
+<p>${one ? "Since our last weekly check, the public breach index we use lists a data breach that includes your email address and didn't list it before. It may be a recent breach or an older one that was only now linked to your address." : `Since our last weekly check, the public breach index we use lists ${total} data breaches that include your email address and didn't list them before. They may be recent breaches or older ones that were only now linked to your address.`}</p>
+${items ? `<ul style="padding-left:20px;margin:16px 0">${items}</ul>` : ''}${rest}
+<p><b>What to do:</b> change the password on ${one ? 'that site' : 'those sites'} and anywhere you used the same password, and turn on two-step login where it is offered.</p>
+<p style="color:#8e98a4">Source: XposedOrNot (xposedornot.com), a public index of known data breaches. We never see or show passwords.</p>
+<p style="color:#8e98a4">Want to see what else is public about your address? <a href="${d.scanLink}" style="color:#dfe5eb">Run a free scan</a>.</p>
+${leakFooter(d.unsubscribe)}`),
+  };
+}
+
+const plainPage = (title: string, inner: string) =>
+  `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>${esc(title)}</title><style>body{margin:0;background:#0b0c10}button{font:inherit;min-height:48px;padding:0 22px;border:0;border-radius:3px;background:#dfe5eb;color:#0b0c10;font-weight:600;cursor:pointer}</style>
+<div style="font-family:system-ui,sans-serif;max-width:420px;margin:15vh auto;padding:24px;color:#f3f6f9;text-align:center">${inner}</div>`;
+
+/** GET on the link: one more tap, so mail scanners that open links can't unsubscribe anyone. */
+export function leakAlertConfirmPage(action: string) {
+  return plainPage(
+    'Unsubscribe from leak alerts',
+    `<h2>Stop leak alerts?</h2><p style="color:#8e98a4">We'll stop checking this address and won't send you any more leak alerts.</p>
+<form method="post" action="${esc(action)}" style="margin-top:24px"><button type="submit">Unsubscribe</button></form>`,
+  );
+}
+
+export function leakAlertUnsubscribedPage(ok: boolean) {
+  return ok
+    ? plainPage('Unsubscribed', `<h2>You're unsubscribed from leak alerts</h2><p style="color:#8e98a4">We won't send you any more leak alerts. You can sign up again any time from a scan's results.</p>`)
+    : plainPage('Link not valid', `<h2>This link didn't work</h2><p style="color:#8e98a4">It may be incomplete. Reply to any leak-alert email and we'll unsubscribe you by hand.</p>`);
+}
+
 /** To the owner: a customer asked to cancel. Cancelling is done by hand in Stripe (nothing in the app cancels a paid plan). */
 export function cancelRequestOwnerEmail(d: {
   email: string;

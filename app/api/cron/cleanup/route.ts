@@ -15,5 +15,8 @@ export async function GET(req: Request) {
   );
   await q(`delete from events where created_at < now() - interval '400 days'`);
   await q(`delete from analytics_events where created_at < now() - interval '400 days'`);
-  return NextResponse.json({ deleted: deleted.length });
+  // Leak-alert sign-ups are deleted 30 days after an unsubscribe (until then the row is the record of it). Never mailed meanwhile;
+  // signing up again later is new consent.
+  const optouts = await q(`delete from leak_alert_optins where unsubscribed_at < now() - ($1 || ' days')::interval returning id`, [String(DATA_RETENTION_DAYS)]);
+  return NextResponse.json({ deleted: deleted.length, leak_alert_optouts: optouts.length });
 }

@@ -2,6 +2,7 @@
 # Called by the Zone crontab (Starter allows 2 jobs):
 #   cron.sh recovery   — every 15 minutes
 #   cron.sh daily      — once a day: database backup + cleanup (30-day deletion) + monitor (alerts / monthly refresh)
+#                        + leak-alerts (free weekly breach check, at most 8 addresses a run)
 # Reads CRON_SECRET from .env.production next to this file (the secret never sits in the crontab).
 cd "$(dirname "$0")"
 SECRET=$(grep '^CRON_SECRET=' .env.production | cut -d= -f2-)
@@ -15,4 +16,4 @@ backup() {
   tar -czf "$HOME/backups/selfscan/db-$(date +%F).tgz" -C "$(dirname "$DB")" "$(basename "$DB")" 2>/dev/null
   ls -1t "$HOME/backups/selfscan"/db-*.tgz 2>/dev/null | tail -n +8 | xargs -r rm -f
 }
-if [ "$1" = "daily" ]; then backup; hit cleanup; hit monitor; else hit "$1"; fi
+if [ "$1" = "daily" ]; then backup; hit cleanup; hit monitor; hit leak-alerts; else hit "$1"; fi
