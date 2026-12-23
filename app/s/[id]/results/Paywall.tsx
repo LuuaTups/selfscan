@@ -17,6 +17,7 @@ import { adEvent } from '@/components/Ads';
 import { CHECKOUT_ID, FORM_ID, OPEN_EVENT, dropBackGuard, isPaying, openCheckout, setPaying, type OpenDetail } from '@/lib/unlock';
 import { ExpiryCountdown, useTimeLeft } from './ExpiryCountdown';
 import { ScoreSimulator, type ScorePlan } from './ScoreSimulator';
+import { WhyNow } from './WhyNow';
 
 const STRIPE_KEY = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
 /** Stripe.js, or null when it couldn't load (ad blocker, network). Never rejects: <Elements> doesn't handle a rejected promise. */
@@ -493,6 +494,9 @@ function InlineCheckout(
 
             {/* 5. Trust row. Apple Pay is swapped out once we know this browser doesn't offer it. Stripe is named once, above the pay buttons. */}
             <p className="mt-7 border-t border-line pt-4 text-[14px] leading-snug text-silver">{[WALLET_LABEL[wallet ?? 'apple'], 'Cancel anytime'].join(' · ')}</p>
+
+            {/* 6. Why now: the last thing read before the payment form on a phone. */}
+            <WhyNow className="mt-5" />
           </div>
         </div>
 
