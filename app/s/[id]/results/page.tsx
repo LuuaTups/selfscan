@@ -3,7 +3,8 @@ import { preconnect } from 'react-dom';
 import { q1 } from '@/lib/db';
 import { getCandidates, getEntitlement, loadScan, unlocksThisWeek } from '@/lib/scans';
 import { expiresAt } from '@/lib/expiry';
-import { exposureScore } from '@/lib/scoring';
+import { exposureScore, severity } from '@/lib/scoring';
+import { shareRows } from '@/lib/score-shares';
 import { scanOutcome } from '@/lib/outcome';
 import { FOCUS, focusOf, type Kind } from '@/lib/intents';
 import { ScoreFigure } from '@/components/ScoreGauge';
@@ -31,6 +32,7 @@ import { DeepArchive } from './DeepArchive';
 import { Directories } from './Directories';
 import { ScoreSimulator } from './ScoreSimulator';
 import { LeakAlertsOptIn } from './LeakAlertsOptIn';
+import { ScoreShare } from './ScoreShare';
 import { isEmail } from '@/lib/target';
 import Link from 'next/link';
 
@@ -222,6 +224,9 @@ export default async function Results({ params, searchParams }: { params: Promis
 
       {/* A free second option, below the checkout and never above it. Prefilled only when the scan was of an email address. */}
       <LeakAlertsOptIn scanId={id} defaultEmail={isEmail(scan.name) ? scan.name : null} className="mt-14 md:mt-20" />
+
+      {/* Quieter still: the score and counts only, as a public link. Last of the secondary blocks, so it never competes with the unlock. */}
+      <ScoreShare scanId={id} score={score} severity={severity(score)} rows={shareRows(t)} className="mt-14 md:mt-20" />
 
       <section className="hairline-t mt-14 grid gap-x-16 gap-y-5 pt-9 md:mt-20 md:pt-12 lg:grid-cols-[1fr_2fr]">
         <h2 className="section-title">Before you decide</h2>

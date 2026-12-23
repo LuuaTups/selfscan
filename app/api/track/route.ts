@@ -13,6 +13,7 @@ const ALLOWED = new Set([
   'exit_offer_shown', 'paywall_back_downsell', 'paywall_idle_downsell',
   'plan_toggle', 'dossier_expand',
   'first_win_done', 'report_print', 'share_card_view', 'cancel_reason',
+  'share_click', 'share_landing_view',
   'alert_optin_view', 'alert_optin_submit',
 ]);
 

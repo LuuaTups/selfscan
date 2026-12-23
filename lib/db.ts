@@ -284,6 +284,23 @@ create table if not exists leak_alert_optins (
 );
 create unique index if not exists leak_alert_optins_email_idx on leak_alert_optins (lower(email));
 create index if not exists leak_alert_optins_due_idx on leak_alert_optins (last_checked_at);
+
+-- Shareable privacy score (lib/score-shares.ts → /score/<token>): a random token, never derived from the scan id, and a snapshot
+-- of numbers only, taken from lib/outcome.ts → tally when the owner first taps "Share my score". One per scan. The public page
+-- reads nothing else, so it shows no name, email, source or date. No foreign key: the numbers may outlive the scan.
+create table if not exists score_shares (
+  token text primary key,
+  scan_id text not null,
+  score int not null,
+  found int not null default 0,
+  breaches int not null default 0,
+  images int not null default 0,
+  brokers int not null default 0,
+  accounts int not null default 0,
+  threads int not null default 0,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists score_shares_scan_idx on score_shares (scan_id);
 `;
 
 async function makeDriver(): Promise<Driver> {
