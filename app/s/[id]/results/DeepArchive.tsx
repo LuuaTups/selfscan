@@ -10,7 +10,7 @@ const AREAS = [
   { key: 'wayback', name: 'Archived posts', note: 'Wayback Machine copies' },
   { key: 'forums', name: 'Old forum posts & pastes' },
   { key: 'profiles', name: 'Public profiles & usernames' },
-  { key: 'records', name: 'Public records' },
+  { key: 'mentions', name: 'People-search & news mentions' },
 ] as const;
 
 /** Bar widths per row (percent), fixed so the server and the browser draw the same shapes. */

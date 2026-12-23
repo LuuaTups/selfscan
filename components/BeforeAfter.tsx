@@ -7,8 +7,8 @@ import { IconCheck } from './icons';
 const ROWS = [
   ['Deleted 2018 bio', 'archived', 'text-warn-ink'],
   ['Old forum thread', 'indexed', 'text-warn-ink'],
-  ['Whitepages record', 'public', 'text-danger-ink'],
-  ['Spokeo record', 'public', 'text-danger-ink'],
+  ['Whitepages listing', 'public', 'text-danger-ink'],
+  ['Spokeo listing', 'public', 'text-danger-ink'],
   ['Tagged photo album', 'searchable', 'text-danger-ink'],
 ] as const;
 const BEFORE = 78;

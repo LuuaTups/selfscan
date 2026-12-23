@@ -35,7 +35,7 @@ const BURIED = [
   },
   {
     icon: <Favicon domain="whitepages.com" size={16} />,
-    site: 'Public people record',
+    site: 'People-search listing',
     year: null,
     tag: 'Exposed',
     title: 'Full address history, age, and 3 family members',

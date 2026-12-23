@@ -17,7 +17,7 @@ import { ExampleScan } from '@/components/ExampleScan';
 
 /** What a visitor without an ad angle sees. The ad headlines (?hook=) live in lib/config.ts. */
 const DISCOVERY_HEADLINE = 'See what the internet still has on you.';
-const DISCOVERY_SUB = 'Forgotten posts, archived pages, cached photos, exposed records. Open to anyone who searches you.';
+const DISCOVERY_SUB = 'Forgotten posts, archived pages, cached photos, data leaks. Open to anyone who searches you.';
 
 const BURIED = [
   ['Your forgotten past', 'Old comments, the page you deleted, the bio you cringe at. Archives keep their own copies.'],
@@ -28,7 +28,7 @@ const BURIED = [
 const LABEL = [
   {
     title: 'What we dig up',
-    items: ['Deleted pages and old bios saved by the Wayback Machine', 'Old usernames, posts and accounts you forgot', 'Photos, news and mentions that trace back to you', 'People-search records on sites such as Spokeo, Whitepages and Radaris'],
+    items: ['Deleted pages and old bios saved by the Wayback Machine', 'Old usernames, posts and accounts you forgot', 'Photos, news and mentions that trace back to you', 'People-search listings on sites such as Spokeo, Whitepages and Radaris'],
   },
   {
     title: 'What we never store',

@@ -50,7 +50,7 @@ const INTENT_PARAMS: IntentMatch[] = [
     intent: 'check_myself',
     concern: 'curious',
     headline: 'See what the internet still has on you.',
-    sub: 'Forgotten posts, archived pages, cached photos, exposed records. Open to anyone who searches you.',
+    sub: 'Forgotten posts, archived pages, cached photos, data leaks. Open to anyone who searches you.',
     cta: DEFAULT_CTA,
     scope: ['photos', 'accounts', 'records'],
   },

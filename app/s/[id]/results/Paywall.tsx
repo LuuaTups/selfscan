@@ -458,7 +458,7 @@ function InlineCheckout(
             {/* 1. Headline */}
             <h2 id="unlock-title" className="display text-[42px] sm:text-[56px]">{headline}</h2>
             {p.low && (
-              <p className="mt-4 max-w-[52ch] text-[15px] leading-relaxed text-mute">A second, deeper search starts as soon as you pay: Wayback Machine copies, old forums and pastes, image hosts and public records. Your report opens with everything it finds{p.total > 0 && ', plus what the first pass found'}.</p>
+              <p className="mt-4 max-w-[52ch] text-[15px] leading-relaxed text-mute">A second, deeper search starts as soon as you pay: Wayback Machine copies, old forums and pastes, image hosts, people-search sites and news. Your report opens with everything it finds{p.total > 0 && ', plus what the first pass found'}.</p>
             )}
             <p className="mt-3 text-[15px] leading-snug text-silver empty:hidden" aria-live="polite">{starting}</p>
 

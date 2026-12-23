@@ -10,7 +10,7 @@ export type LockedItem = { id: string; category: Category; sourceName: string; s
 /** The label on an evidence card. */
 export type Badge = 'Cached photo' | 'Public profile' | 'Breach exposure' | 'Broker index' | 'Archived thread' | 'Archived page' | 'Web trace';
 /** The kind of page behind the seal, read off its site and address. */
-export type MatchType = 'Archived page' | 'Forum thread' | 'Cached photo' | 'Handle match' | 'Public record' | 'Web mention' | 'Public profile' | 'Data breach' | 'Directory to check';
+export type MatchType = 'Archived page' | 'Forum thread' | 'Cached photo' | 'Handle match' | 'People-search listing' | 'Web mention' | 'Public profile' | 'Data breach' | 'Directory to check';
 /** What the row says: a match on a similar username or name alone is called that, whatever kind of page it is. */
 export const LOOSE_MATCH = 'Name or handle match';
 export type RowLabel = MatchType | typeof LOOSE_MATCH;
@@ -85,7 +85,7 @@ function badgeOf(f: Finding): Badge {
 export function matchType(f: Finding): MatchType {
   if (isBreach(f)) return 'Data breach';
   if (isCoverage(f)) return 'Directory to check';
-  if (f.category === 'broker') return 'Public record';
+  if (f.category === 'broker') return 'People-search listing';
   if (f.sourceDomain === 'web.archive.org') return 'Archived page';
   if (f.category === 'photo') return 'Cached photo';
   if (FORUMS.has(f.sourceDomain) && !/\/(u|user|users|profile|by)[/?]/i.test(f.url ?? '')) return 'Forum thread';

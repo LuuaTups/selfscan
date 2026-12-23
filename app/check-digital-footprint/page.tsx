@@ -57,7 +57,7 @@ const STEPS: [string, React.ReactNode][] = [
 
 const FAQ: [string, string][] = [
   ['How do I check my digital footprint for free?', 'Search your name in quotes in a private window, search your email addresses and old usernames, check your address on a breach database such as Have I Been Pwned, look yourself up on people-search sites and check old pages on the Wayback Machine. Or type your email into the free 30-second scan at the top of this page to cover the first pass in one go.'],
-  ['What does the 30-second scan actually check?', 'Accounts tied to your email and username on GitHub, WordPress.com and Stack Overflow, a handful of web searches across social and old-account sites, a breach index lookup for your address, a Gravatar photo linked to it, and people-search sites for the name your address spells out. Archived copies, older forums and pastes, image hosts and public records are part of the deep scan, which runs only after you unlock the full report.'],
+  ['What does the 30-second scan actually check?', 'Accounts tied to your email and username on GitHub, WordPress.com and Stack Overflow, a handful of web searches across social and old-account sites, a breach index lookup for your address, a Gravatar photo linked to it, and people-search sites for the name your address spells out. Archived copies, older forums and pastes, image hosts and a deeper pass over people-search sites and news are part of the deep scan, which runs only after you unlock the full report.'],
   ['Is the scan free?', 'The 30-second scan is free, with no card and no password. You see your Exposure Score and the first findings. The full report, with the deep scan and the opt-out steps, is paid.'],
   [`Can ${BRAND} remove my information?`, 'No, and nobody can promise to remove everything. For each finding, the full report gives you the opt-out page or privacy contact and the steps to follow. You send the requests yourself.'],
   ['Can I check someone else’s digital footprint?', 'No. You may only scan an email address that is yours. Looking up, monitoring or screening other people is against our terms.'],
@@ -134,7 +134,7 @@ export default function Page() {
             <li>searches well-known people-search sites for listings under the name your address spells out</li>
           </ul>
           <p>
-            It is a first pass, not the whole picture. Saved copies on the Wayback Machine, older forums and pastes, image hosts and public records are part of the deep scan, which runs only after you unlock the full report. If a source can&apos;t be reached during the scan, it is shown as not checked rather than clean. For the bigger question behind all this, see{' '}
+            It is a first pass, not the whole picture. Saved copies on the Wayback Machine, older forums and pastes, image hosts and a deeper pass over people-search sites and news are part of the deep scan, which runs only after you unlock the full report. If a source can&apos;t be reached during the scan, it is shown as not checked rather than clean. For the bigger question behind all this, see{' '}
             <Link href="/what-does-the-internet-know-about-me" className="link">what the internet knows about you</Link>.
           </p>
         </Part>

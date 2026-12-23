@@ -3,7 +3,7 @@ import type { Scope } from '@/lib/intents';
 const SCOPE: Record<Scope, [string, string]> = {
   photos: ['Cached photos', 'Old avatars, indexed images'],
   accounts: ['Forgotten accounts', 'Legacy profiles, handles'],
-  records: ['Public records', 'Directories, threads, news'],
+  records: ['Listings & mentions', 'People-search sites, threads, news'],
 };
 
 /** What one scan covers: a three-line ledger under the form, what the ad was about first. */
