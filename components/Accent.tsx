@@ -32,6 +32,7 @@ const PHRASES = [
   'a data leak?',
   'public online?',
   'finds.',
+  'digital footprint.',
 ];
 
 /** Sets one phrase of a headline in the italic. A headline without a known phrase stays plain. */

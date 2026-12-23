@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { HeroForm } from '../HeroForm';
 import { Footer } from '@/components/Footer';
 import { HeroStage } from '@/components/HeroStage';
@@ -31,6 +32,7 @@ export default function Page() {
       <section className="hairline-t grid gap-x-14 gap-y-6 pt-10 md:pt-14 lg:grid-cols-[1fr_1.45fr]">
         <h2 className="section-title">Questions, answered plainly</h2>
         <Faq items={FAQ} />
+        <p className="text-[15px] text-mute lg:col-start-2">Prefer to look yourself? <Link href="/check-digital-footprint" className="link">How to check your digital footprint</Link>, step by step.</p>
       </section>
       <script
         type="application/ld+json"

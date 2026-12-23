@@ -2,5 +2,5 @@ import type { MetadataRoute } from 'next';
 import { APP_URL } from '@/lib/config';
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return ['', '/what-does-the-internet-know-about-me', '/privacy', '/terms'].map((p) => ({ url: `${APP_URL}${p}`, changeFrequency: 'weekly' }));
+  return ['', '/what-does-the-internet-know-about-me', '/check-digital-footprint', '/privacy', '/terms'].map((p) => ({ url: `${APP_URL}${p}`, changeFrequency: 'weekly' }));
 }
