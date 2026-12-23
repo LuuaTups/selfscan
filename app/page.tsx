@@ -13,6 +13,7 @@ import { ScanScope } from '@/components/ScanScope';
 import { SearchIntercept } from '@/components/SearchIntercept';
 import { BeforeAfter } from '@/components/BeforeAfter';
 import { InsideReport } from '@/components/InsideReport';
+import { ExampleScan } from '@/components/ExampleScan';
 
 /** What a visitor without an ad angle sees. The ad headlines (?hook=) live in lib/config.ts. */
 const DISCOVERY_HEADLINE = 'See what the internet still has on you.';
@@ -85,7 +86,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         title={headline}
         sub={sub}
         form={
-          <HeroForm hook={adHook} refCode={sp.ref ?? null} intent={intentMatch?.intent} intentParam={intentMatch?.param ?? null} cta={shownIntent?.cta} initialEmail={sp.email?.slice(0, 200)} initialError={scanError} carry={{ fbclid: sp.fbclid, ttclid: sp.ttclid, vs: sp.vs }} />
+          <div className="min-w-0">
+            <HeroForm hook={adHook} refCode={sp.ref ?? null} intent={intentMatch?.intent} intentParam={intentMatch?.param ?? null} cta={shownIntent?.cta} initialEmail={sp.email?.slice(0, 200)} initialError={scanError} carry={{ fbclid: sp.fbclid, ttclid: sp.ttclid, vs: sp.vs }} />
+            <ExampleScan />
+          </div>
         }
       >
         <ScanScope order={shownIntent?.scope} />
