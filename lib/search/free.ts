@@ -1,12 +1,16 @@
 import { execFile } from 'node:child_process';
 import { photoUrl } from '../photos';
+import { Cooldowns, retryAfterMs, type CooldownRule } from './limits';
 import type { Backend, WebResponse, WebResult } from './types';
 
 // Search without an API key: the last links of the chain in ./web.ts.
 //   brave    — Brave's web results while it lets us, otherwise its news results
 //   bingnews — Bing News as RSS: news articles only
 // Both read public pages that were not made for this, so they are asked politely: Brave gets one request at a time with a pause
-// between them, and once either says no it is left alone for its cooldown instead of being asked again.
+// between them, Bing two at a time, and once either says no it is left alone for its cooldown (longer with every refusal in a
+// row, and never shorter than its Retry-After) instead of being asked again. Identical queries are answered from ./web.ts's cache.
+// Checked and left out (24.12.2026): Google News RSS (its feed is licensed for personal, non-commercial feed readers only),
+// DuckDuckGo's HTML page (answers servers with a 202 challenge), Yahoo (500), Mojeek (no answer from here).
 
 const TIMEOUT = 8000;
 const HEADERS = {
@@ -17,14 +21,38 @@ const HEADERS = {
 // ---- Cooldowns ------------------------------------------------------------------------------
 
 type Service = 'brave-web' | 'brave-news' | 'bingnews';
-const COOLDOWN_MS: Record<Service, number> = { 'brave-web': 60 * 60_000, 'brave-news': 30 * 60_000, bingnews: 30 * 60_000 };
+/**
+ * How long a service that said no (429, 403, a captcha) is left alone: the base wait, doubled with every refusal in a row up to
+ * the max, or longer when its Retry-After says so. Then one probe at a time sees whether it is back (./limits.ts).
+ */
+const COOLDOWN: Record<Service, CooldownRule> = {
+  'brave-web': { base: 10 * 60_000, max: 3 * 60 * 60_000 },
+  'brave-news': { base: 5 * 60_000, max: 2 * 60 * 60_000 },
+  bingnews: { base: 2 * 60_000, max: 60 * 60_000 },
+};
 
-const g = globalThis as unknown as { __freeBlocked?: Map<Service, number>; __braveQueue?: { tail: Promise<unknown>; last: number } };
-const blocked = (g.__freeBlocked ??= new Map());
-const open = (s: Service) => (blocked.get(s) ?? 0) <= Date.now();
-function refuse(s: Service, why: string): never {
-  blocked.set(s, Date.now() + COOLDOWN_MS[s]);
-  throw new Error(`${s} blocked (${why}), left alone for ${COOLDOWN_MS[s] / 60_000} min`);
+const g = globalThis as unknown as { __freeCooldowns?: Cooldowns<Service>; __braveQueue?: { tail: Promise<unknown>; last: number } };
+export const freeCooldowns = (g.__freeCooldowns ??= new Cooldowns<Service>(COOLDOWN));
+const open = (s: Service) => freeCooldowns.open(s);
+
+/** A refusal: the service is left alone for its cooldown. Not worth a warning each time it is skipped meanwhile. */
+export class Refused extends Error {}
+function refuse(s: Service, why: string, retryAfter: number | null = null): never {
+  const wait = freeCooldowns.refuse(s, retryAfter);
+  throw new Refused(`${s} refused (${why}), left alone for ${Math.round(wait / 60_000)} min`);
+}
+
+/** One request to a service, as its probe when it had refused before: an answer opens it again, a refusal backs off further. */
+async function guarded<T>(s: Service, run: () => Promise<T>): Promise<T> {
+  freeCooldowns.begin(s);
+  try {
+    const v = await run();
+    freeCooldowns.ok(s);
+    return v;
+  } catch (e) {
+    if (!(e instanceof Refused)) freeCooldowns.done(s);
+    throw e;
+  }
 }
 
 // ---- Reading HTML and RSS -------------------------------------------------------------------
@@ -97,12 +125,13 @@ function inTurn<T>(service: Service, deadline: number, run: () => Promise<T>): P
   });
 }
 
-type Page = { status: number; body: string };
+/** `retryAfter`: the service's Retry-After header, as it stands. */
+type Page = { status: number; body: string; retryAfter?: string | null };
 const MAX_PAGE = 8 * 1024 * 1024;
 
 /** One GET through curl. Null when this curl could not be started. Errors never carry the command: the address names who is searched for. */
 function curlGet(bin: string, url: string, ms: number): Promise<Page | null> {
-  const args = ['-q', '-s', '-L', '--max-redirs', '5', '--compressed', '--max-time', (ms / 1000).toFixed(1), '-A', HEADERS['User-Agent'], '-H', `Accept-Language: ${HEADERS['Accept-Language']}`, '-w', '\n%{http_code}', url];
+  const args = ['-q', '-s', '-L', '--max-redirs', '5', '--compressed', '--max-time', (ms / 1000).toFixed(1), '-A', HEADERS['User-Agent'], '-H', `Accept-Language: ${HEADERS['Accept-Language']}`, '-w', '\n%{http_code} %header{retry-after}', url];
   return new Promise<Page | null>((resolve, reject) => {
     // The timeout here is for a curl that hangs despite its own.
     execFile(bin, args, { encoding: 'utf8', maxBuffer: MAX_PAGE, timeout: ms + 1000, killSignal: 'SIGKILL', windowsHide: true }, (e, out) => {
@@ -111,9 +140,10 @@ function curlGet(bin: string, url: string, ms: number): Promise<Page | null> {
         return reject(new Error(`curl failed (${e.code ?? e.signal})`)); // 28 is its timeout
       }
       const cut = out.lastIndexOf('\n');
-      const status = Number(out.slice(cut + 1));
+      const [code, ...after] = out.slice(cut + 1).trim().split(' ');
+      const status = Number(code);
       if (cut < 0 || !(status >= 100)) return reject(new Error('curl: no status'));
-      resolve({ status, body: out.slice(0, cut) });
+      resolve({ status, body: out.slice(0, cut), retryAfter: after.join(' ') || null });
     });
   });
 }
@@ -129,7 +159,7 @@ export async function curlPage(url: string, ms: number, bins = ['/usr/bin/curl',
     if (page) return page;
   }
   const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(Math.max(1, end - Date.now())) });
-  return { status: res.status, body: await res.text() };
+  return { status: res.status, body: await res.text(), retryAfter: res.headers.get('retry-after') };
 }
 
 /** How Brave's pages are fetched. An object so that the offline test can put its own function here. */
@@ -181,10 +211,10 @@ export function parseBrave(html: string): WebResult[] {
 
 async function bravePage(kind: 'web' | 'news', query: string, deadline: number): Promise<WebResult[]> {
   const service: Service = `brave-${kind}`;
-  return inTurn(service, deadline, async () => {
+  return inTurn(service, deadline, () => guarded(service, async () => {
     const url = `https://search.brave.com/${kind === 'web' ? 'search' : 'news'}?q=${encodeURIComponent(query)}`;
-    const { status, body: html } = await braveHttp.get(url, Math.max(1000, Math.min(TIMEOUT, deadline - Date.now())));
-    if (status === 429 || status === 403) refuse(service, String(status));
+    const { status, body: html, retryAfter } = await braveHttp.get(url, Math.max(1000, Math.min(TIMEOUT, deadline - Date.now())));
+    if (status === 429 || status === 403) refuse(service, String(status), retryAfterMs(retryAfter));
     if (status < 200 || status > 299) throw new Error(`${service} ${status}`);
     const results = parseBrave(html);
     // Every page of theirs mentions a captcha somewhere in its scripts; only the challenge says this, or has no query in its title.
@@ -192,7 +222,7 @@ async function bravePage(kind: 'web' | 'news', query: string, deadline: number):
     // Results we can't read are a changed page, not an empty answer. (Web results may all have doubtful links.)
     if (!results.length && kind === 'news' && /data-type="news"/.test(html)) throw new Error('brave-news: unreadable results');
     return results;
-  });
+  }));
 }
 
 export const brave: Backend = {
@@ -211,7 +241,7 @@ export const brave: Backend = {
         answered = true;
       } catch (e) {
         error = e;
-        console.warn('[search]', String(e));
+        if (!/cooling down/.test(String(e))) console.warn('[search]', String(e));
       }
     }
     if (!answered) throw error;
@@ -240,16 +270,35 @@ export function parseBingNews(xml: string): WebResult[] {
   });
 }
 
+/** At most this many feed requests at a time over the whole server: a scan whose Brave is cooling down sends it all its queries. */
+const BING_PARALLEL = 2;
+const bingSlots = { busy: 0, waiting: [] as (() => void)[] };
+async function bingTurn<T>(run: () => Promise<T>): Promise<T> {
+  if (bingSlots.busy >= BING_PARALLEL) await new Promise<void>((r) => bingSlots.waiting.push(r));
+  bingSlots.busy++;
+  try {
+    return await run();
+  } finally {
+    bingSlots.busy--;
+    bingSlots.waiting.shift()?.();
+  }
+}
+
+/** How Bing's feed is fetched; the offline tests put their own function here. */
+export const bingHttp = { get: (url: string): Promise<Response> => fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(TIMEOUT) }) };
+
 export const bingNews: Backend = {
   name: 'bingnews',
   available: () => open('bingnews'),
   async search(q, domains, n): Promise<WebResponse> {
-    const res = await fetch(`https://www.bing.com/news/search?q=${encodeURIComponent(withSites(q, domains))}&format=rss`, { headers: HEADERS, signal: AbortSignal.timeout(TIMEOUT) });
-    if (res.status === 429 || res.status === 403) refuse('bingnews', String(res.status));
-    if (!res.ok) throw new Error(`bingnews ${res.status}`);
-    const xml = await res.text();
-    if (!/<rss\b/.test(xml)) throw new Error('bingnews: not a feed');
-    return { results: onSites(parseBingNews(xml), domains).slice(0, n), images: [] };
+    return guarded('bingnews', async () => {
+      const res = await bingTurn(() => bingHttp.get(`https://www.bing.com/news/search?q=${encodeURIComponent(withSites(q, domains))}&format=rss`));
+      if (res.status === 429 || res.status === 403) refuse('bingnews', String(res.status), retryAfterMs(res.headers.get('retry-after')));
+      if (!res.ok) throw new Error(`bingnews ${res.status}`);
+      const xml = await res.text();
+      if (!/<rss\b/.test(xml)) throw new Error('bingnews: not a feed');
+      return { results: onSites(parseBingNews(xml), domains).slice(0, n), images: [] };
+    });
   },
 };
 

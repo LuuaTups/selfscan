@@ -2,7 +2,8 @@ import { handleVariants, type HandleVariants } from '../handles';
 import { photoUrl } from '../photos';
 import { isEmail, parseEmail, personName, type EmailTarget } from '../target';
 import { directJobs, type DirectHit } from './direct';
-import { freeBackends } from './free';
+import { freeBackends, Refused } from './free';
+import { Cooldowns, retryAfterMs, TtlCache, type CooldownRule } from './limits';
 import { commonNameHandle, nameSideBySide, sensitivePage, spelledName } from './namesakes';
 export { commonNameHandle } from './namesakes';
 import { BREACH_SOURCE, breachFindings, directoryCoverage, gravatarFinding } from './signals';
@@ -20,7 +21,16 @@ import type { Backend, Candidate, Category, Confidence, Finding, SearchProvider,
 // (./direct.ts) are checked next to it without using a search.
 // The paid deep scan (q.deep) runs up to ~30 queries at Tavily's "advanced" depth (2 credits each), once per purchase.
 
-class QuotaError extends Error {}
+/** The backend refused: out of quota (Tavily 432/433, Exa 402) or too many requests (429). `retryAfter` in ms, when it said. */
+export class QuotaError extends Error {
+  retryAfter: number | null;
+  monthly: boolean;
+  constructor(msg: string, res?: Response, monthly = false) {
+    super(msg);
+    this.retryAfter = retryAfterMs(res?.headers.get('retry-after'));
+    this.monthly = monthly;
+  }
+}
 /** Every search backend failed (out of credits / down): the scan is retried later instead of showing "nothing found". */
 export class SearchUnavailable extends Error {
   constructor() {
@@ -50,7 +60,7 @@ function tavily(key: string): Backend {
         body: JSON.stringify({ query: q, max_results: Math.min(20, n), search_depth: deep ? 'advanced' : 'basic', include_images: true, ...(domains ? { include_domains: domains } : {}) }),
         signal: AbortSignal.timeout(TIMEOUT),
       });
-      if ([429, 432, 433].includes(res.status)) throw new QuotaError(`tavily ${res.status}`);
+      if ([429, 432, 433].includes(res.status)) throw new QuotaError(`tavily ${res.status}`, res, res.status !== 429);
       if (!res.ok) throw new Error(`tavily ${res.status}`);
       const j = await res.json();
       if (!Array.isArray(j?.results)) throw new Error('tavily: invalid answer');
@@ -76,7 +86,7 @@ function exa(key: string): Backend {
         }),
         signal: AbortSignal.timeout(TIMEOUT),
       });
-      if ([402, 429].includes(res.status)) throw new QuotaError(`exa ${res.status}`);
+      if ([402, 429].includes(res.status)) throw new QuotaError(`exa ${res.status}`, res, res.status === 402);
       if (!res.ok) throw new Error(`exa ${res.status}`);
       const j = await res.json();
       return { results: (j.results ?? []).map((r: any) => ({ url: r.url, title: r.title ?? '', snippet: String(r.text ?? (r.highlights ?? []).join(' ')).slice(0, 400), score: Number(r.score) || 0, images: resultImages(r) })), images: [] };
@@ -90,7 +100,7 @@ function searxng(base: string): Backend {
     async search(q, domains, n) {
       const query = domains ? `${q} (${domains.map((d) => `site:${d}`).join(' OR ')})` : q;
       const res = await fetch(`${base.replace(/\/$/, '')}/search?q=${encodeURIComponent(query)}&format=json`, { signal: AbortSignal.timeout(TIMEOUT) });
-      if (res.status === 429) throw new QuotaError('searxng 429');
+      if (res.status === 429) throw new QuotaError('searxng 429', res);
       if (!res.ok) throw new Error(`searxng ${res.status}`);
       const j = await res.json();
       return { results: (j.results ?? []).slice(0, n).map((r: any) => ({ url: r.url, title: r.title ?? '', snippet: String(r.content ?? '').slice(0, 400), images: resultImages(r) })), images: [] };
@@ -98,8 +108,34 @@ function searxng(base: string): Backend {
   };
 }
 
-const g = globalThis as unknown as { __exhausted?: Map<string, number> };
-const exhausted = (g.__exhausted ??= new Map());
+/**
+ * Keyed backends that said no. Too many requests (429): a minute, doubling with each refusal in a row, or its Retry-After. Out
+ * of quota for the month (Tavily 432/433, Exa 402): an hour, doubling up to half a day, so a used-up plan is not asked by
+ * every scan. Each is let through again one probe at a time (./limits.ts).
+ */
+type Keyed = 'tavily' | 'exa' | 'searxng';
+const RATE: CooldownRule = { base: 60_000, max: 30 * 60_000 };
+const QUOTA: CooldownRule = { base: 60 * 60_000, max: 12 * 60 * 60_000 };
+const g = globalThis as unknown as { __keyedRate?: Cooldowns<Keyed>; __keyedQuota?: Cooldowns<Keyed>; __searchCache?: TtlCache<WebResponse> };
+const rateLimited = (g.__keyedRate ??= new Cooldowns<Keyed>({ tavily: RATE, exa: RATE, searxng: RATE }));
+const outOfQuota = (g.__keyedQuota ??= new Cooldowns<Keyed>({ tavily: QUOTA, exa: QUOTA, searxng: QUOTA }));
+const keyed = (name: string): name is Keyed => name === 'tavily' || name === 'exa' || name === 'searxng';
+const keyedOpen = (name: string) => !keyed(name) || (rateLimited.open(name) && outOfQuota.open(name));
+
+/**
+ * The answers to identical queries, for a few minutes: the same address scanned twice, a deep scan right after the free one, a
+ * name searched by two visitors. A found page is kept ten minutes, an empty answer three. Failures are never kept.
+ */
+const answers = (g.__searchCache ??= new TtlCache<WebResponse>(400));
+const FOUND_TTL = 10 * 60_000;
+const EMPTY_TTL = 3 * 60_000;
+
+/** For the tests: every backend open again, nothing remembered. */
+export function resetSearchState() {
+  rateLimited.reset();
+  outOfQuota.reset();
+  answers.clear();
+}
 
 /** Never empty: the free ones need no key. */
 export function configuredBackends(): Backend[] {
@@ -111,7 +147,7 @@ export function configuredBackends(): Backend[] {
 }
 
 /** What one scan used. `tavilyLeft` is shared by all its queries. */
-type Usage = { tavilyLeft: number; tavily: number; fallback: number };
+export type Usage = { tavilyLeft: number; tavily: number; fallback: number };
 
 /** Tavily searches in one free scan. 0 keeps free scans off Tavily altogether. */
 function freeBudget() {
@@ -119,12 +155,20 @@ function freeBudget() {
   return Number.isInteger(n) && n >= 0 ? n : 4;
 }
 
-/** The first backend that answers. Throws when none could: "nothing found" is an answer, "couldn't look" is not. */
-async function askInOrder(backends: Backend[], q: string, domains: string[] | null, n: number, deep: boolean, usage: Usage): Promise<WebResponse> {
+/**
+ * The first backend that answers, or the answer to the same query a few minutes ago (which costs no credit). Throws when none
+ * could: "nothing found" is an answer, "couldn't look" is not.
+ */
+export async function askInOrder(backends: Backend[], q: string, domains: string[] | null, n: number, deep: boolean, usage: Usage): Promise<WebResponse> {
+  const key = JSON.stringify([q, domains, n, deep]);
+  return answers.once(key, (r) => (r.results.length ? FOUND_TTL : EMPTY_TTL), () => askChain(backends, q, domains, n, deep, usage));
+}
+
+async function askChain(backends: Backend[], q: string, domains: string[] | null, n: number, deep: boolean, usage: Usage): Promise<WebResponse> {
   let lastErr: unknown = null;
   let counted = false;
   for (const b of backends) {
-    if ((exhausted.get(b.name) ?? 0) > Date.now() || b.available?.() === false) continue;
+    if (!keyedOpen(b.name) || b.available?.() === false) continue;
     if (b.name === 'tavily') {
       if (usage.tavilyLeft <= 0) continue;
       usage.tavilyLeft--;
@@ -133,17 +177,27 @@ async function askInOrder(backends: Backend[], q: string, domains: string[] | nu
       counted = true;
       usage.fallback++;
     }
+    const probing = keyed(b.name) && (rateLimited.begin(b.name) || outOfQuota.begin(b.name));
     try {
       const found = await b.search(q, domains, n, deep);
+      if (keyed(b.name)) rateLimited.ok(b.name), outOfQuota.ok(b.name);
       if (b.name !== 'tavily' || found.results.length) return found;
       // Tavily has no page for it: the free ones may. Its images are left out, they belong to no page.
-      const more = await askInOrder(freeBackends, q, domains, n, deep, usage).catch(() => null);
+      const more = await askChain(freeBackends, q, domains, n, deep, usage).catch(() => null);
       return more ?? found;
     } catch (e) {
       lastErr = e;
-      // Out of quota → skip this backend for an hour. Other errors → try the next one now.
-      if (e instanceof QuotaError) exhausted.set(b.name, Date.now() + 60 * 60_000);
-      console.warn('[search]', b.name, String(e));
+      // Refused → left alone for its cooldown, longer each time in a row. Other errors → the next one now.
+      if (keyed(b.name)) {
+        if (e instanceof QuotaError) {
+          const wait = (e.monthly ? outOfQuota : rateLimited).refuse(b.name, e.retryAfter);
+          console.warn('[search]', b.name, String(e), `left alone for ${Math.round(wait / 60_000)} min${probing ? ' (probe)' : ''}`);
+          continue;
+        }
+        rateLimited.done(b.name);
+        outOfQuota.done(b.name);
+      }
+      if (!(e instanceof Refused) && !/cooling down/.test(String(e))) console.warn('[search]', b.name, String(e));
     }
   }
   throw lastErr ?? new Error('All search backends are exhausted');
