@@ -4,7 +4,7 @@ import { q, q1 } from './db';
 import { adminAlert } from './alert';
 import { id } from './ids';
 import { ensureCustomer, first50Failed, statementDescriptor, stripe, yearlyPriceId } from './stripe';
-import { CURRENCY, FIRST50, PRICES, REMOVAL_ONCE, SKU_META, YEARLY, type Sku } from './config';
+import { CURRENCY, FIRST50, PRICES, REMOVAL_ONCE, REMOVAL_PACK, SKU_META, YEARLY, type Sku } from './config';
 import { WITHDRAWAL_WAIVER, renewalDate, renewalTerms } from './consent';
 import { type ScanRow } from './scans';
 import { deepScan } from './scanjob';
@@ -162,6 +162,12 @@ export async function settlePurchase(purchaseId: string): Promise<SettleResult> 
   } else if (paymentIntentId) {
     const pi = await s.paymentIntents.retrieve(paymentIntentId);
     if (pi.status !== 'succeeded') return { status: 'pending' };
+    // A one-time payment is granted only for what it was created for. (Never refunded here: a mismatch is for a person to look at.)
+    if (pi.amount !== p.amount || pi.currency !== p.currency) {
+      console.error(`[settle] ${p.id}: payment is ${pi.amount} ${pi.currency}, purchase is ${p.amount} ${p.currency}`);
+      void adminAlert('payment amount mismatch', `Purchase ${p.id}: PaymentIntent ${pi.id} is ${pi.amount} ${pi.currency}, the purchase ${p.amount} ${p.currency}. Not granted.`).catch(() => {});
+      return { status: 'pending' };
+    }
     paymentMethodId = idOf(pi.payment_method as any);
     customerId = idOf(pi.customer as any);
   } else return { status: 'pending' };
@@ -330,6 +336,117 @@ export async function createAddOn(opts: { scan: ScanRow; user: User; kind: AddOn
     return { purchaseId, status: 'paid' as const };
   }
   return { purchaseId, status: 'requires_action' as const, clientSecret: pi.client_secret };
+}
+
+/**
+ * Settles the purchase behind a PaymentIntent, for a webhook event whose metadata has no purchase_id. Null when the payment is
+ * not one of ours (the Stripe account is shared with another business).
+ */
+export async function settleByPaymentIntent(paymentIntentId: string): Promise<SettleResult | null> {
+  const p = await q1<{ id: string }>('select id from purchases where stripe_payment_intent_id = $1', [paymentIntentId]);
+  return p ? settlePurchase(p.id) : null;
+}
+
+/** What the buyer's saved card shows, for "Pay with Visa •••• 4242". Never the card itself. */
+export type SavedCard = { brand: string; last4: string; paymentMethodId: string };
+
+/** The card saved with their subscription (the customer's default), or another card on the customer. Null when there is none. Never throws. */
+export async function savedCard(customerId: string | null): Promise<SavedCard | null> {
+  if (!customerId) return null;
+  try {
+    const s = stripe();
+    const cust = await s.customers.retrieve(customerId, { expand: ['invoice_settings.default_payment_method'] });
+    if ((cust as Stripe.DeletedCustomer).deleted) return null;
+    let pm = (cust as Stripe.Customer).invoice_settings?.default_payment_method as Stripe.PaymentMethod | string | null;
+    if (typeof pm === 'string') pm = await s.paymentMethods.retrieve(pm);
+    if (!pm?.card) pm = (await s.paymentMethods.list({ customer: customerId, type: 'card', limit: 1 })).data[0] ?? null;
+    if (!pm?.card) return null;
+    return { brand: pm.card.brand, last4: pm.card.last4, paymentMethodId: pm.id };
+  } catch (e) {
+    console.warn('[removal-pack] saved card lookup failed', String(e));
+    return null;
+  }
+}
+
+let removalPackPriceOk = false;
+/** The live one-time price must be exactly what the page shows; otherwise nobody is charged. */
+async function checkRemovalPackPrice() {
+  if (removalPackPriceOk) return;
+  const p = await stripe().prices.retrieve(REMOVAL_PACK.priceId);
+  if (!p.active || p.type !== 'one_time' || p.unit_amount !== REMOVAL_PACK.amount || p.currency !== REMOVAL_PACK.currency) {
+    throw new Error(`Stripe price ${REMOVAL_PACK.priceId} is not the active one-time ${REMOVAL_PACK.amount} ${REMOVAL_PACK.currency} price`);
+  }
+  removalPackPriceOk = true;
+}
+
+/** Does this account already own the pack for this scan (paid, not refunded)? */
+export async function ownsRemovalPack(userId: string, scanId: string): Promise<boolean> {
+  return !!(await q1(
+    `select 1 from purchases where user_id = $1 and scan_id = $2 and kind = 'upsell' and status = 'paid' and refunded_at is null and items @> '["removal_pack"]'::jsonb limit 1`,
+    [userId, scanId],
+  ));
+}
+
+export type RemovalPackPayment =
+  | { alreadyOwned: true }
+  | { alreadyOwned: false; purchaseId: string; clientSecret: string; amount: number; currency: string; savedCard: SavedCard | null };
+
+const OPEN_PI = new Set<Stripe.PaymentIntent.Status>(['requires_payment_method', 'requires_confirmation', 'requires_action', 'processing']);
+
+/**
+ * The DIY Removal Pack: one PaymentIntent for REMOVAL_PACK.amount, unconfirmed. Nothing is charged here: the browser confirms it
+ * after an explicit tap (saved card, or the Payment Element). Idempotent: already owned → alreadyOwned; an open attempt from the
+ * last hour is handed back instead of making a second one.
+ */
+export async function createRemovalPackPayment(opts: { scan: ScanRow; user: User }): Promise<RemovalPackPayment> {
+  const { scan, user } = opts;
+  if (await ownsRemovalPack(user.id, scan.id)) return { alreadyOwned: true };
+  if (CURRENCY !== REMOVAL_PACK.currency) throw new Error(NOT_CONFIRMED);
+  const s = stripe();
+
+  const open = await q1<{ id: string; stripe_payment_intent_id: string | null }>(
+    `select id, stripe_payment_intent_id from purchases where user_id = $1 and scan_id = $2 and kind = 'upsell' and items @> '["removal_pack"]'::jsonb
+       and status in ('pending','settling') and stripe_payment_intent_id is not null and created_at > now() - interval '1 hour' order by created_at desc limit 1`,
+    [user.id, scan.id],
+  );
+  if (open?.stripe_payment_intent_id) {
+    const pi = await s.paymentIntents.retrieve(open.stripe_payment_intent_id).catch(() => null);
+    if (pi?.status === 'succeeded') {
+      const r = await settlePurchase(open.id);
+      if (r.status === 'paid') return { alreadyOwned: true };
+    } else if (pi && OPEN_PI.has(pi.status) && pi.amount === REMOVAL_PACK.amount && pi.client_secret) {
+      return { alreadyOwned: false, purchaseId: open.id, clientSecret: pi.client_secret, amount: pi.amount, currency: pi.currency, savedCard: await savedCard(user.stripe_customer_id) };
+    }
+  }
+
+  await checkRemovalPackPrice().catch((e) => {
+    console.error('[removal-pack]', String(e));
+    throw new Error(NOT_CONFIRMED);
+  });
+  const customer = await ensureCustomer(user);
+  const purchaseId = id('pur');
+  await q(
+    `insert into purchases (id, user_id, scan_id, kind, items, amount, currency, status) values ($1,$2,$3,'upsell',$4::jsonb,$5,$6,'pending')`,
+    [purchaseId, user.id, scan.id, JSON.stringify([REMOVAL_PACK.sku]), REMOVAL_PACK.amount, REMOVAL_PACK.currency],
+  );
+  const pi = await s.paymentIntents.create(
+    {
+      amount: REMOVAL_PACK.amount,
+      currency: REMOVAL_PACK.currency,
+      customer,
+      automatic_payment_methods: { enabled: true },
+      description: 'Mirror Removal Pack (one-time)',
+      statement_descriptor_suffix: statementDescriptor().slice(0, 22),
+      metadata: { purchase_id: purchaseId, items: REMOVAL_PACK.sku, scan_id: scan.id, user_id: user.id, price_id: REMOVAL_PACK.priceId },
+    },
+    { idempotencyKey: `removal_pack:${purchaseId}` },
+  ).catch(async (e) => {
+    await q(`update purchases set status = 'abandoned' where id = $1 and status = 'pending'`, [purchaseId]);
+    throw e;
+  });
+  await q('update purchases set stripe_payment_intent_id = $2 where id = $1', [purchaseId, pi.id]);
+  if (!pi.client_secret) throw new Error('Payment has no client secret');
+  return { alreadyOwned: false, purchaseId, clientSecret: pi.client_secret, amount: pi.amount, currency: pi.currency, savedCard: await savedCard(customer) };
 }
 
 /**

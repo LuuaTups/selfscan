@@ -62,7 +62,7 @@ function ProgressRing({ pct, done, total }: { pct: number; done: number; total: 
  * children = the score block, shown beside the first win.
  * Every finding has its own steps and link; ticking "Done" lowers the projected score right away.
  */
-export function UnlockReveal({ scanId, caseId, name, isNew: fresh, groups, fixedIds, children }: { scanId: string; caseId: string; name: string; isNew: boolean; groups: Group[]; fixedIds: string[]; children?: React.ReactNode }) {
+export function UnlockReveal({ scanId, caseId, name, isNew: fresh, groups, fixedIds, children, slot }: { scanId: string; caseId: string; name: string; isNew: boolean; groups: Group[]; fixedIds: string[]; children?: React.ReactNode; /** Under the top of the report, above the fix plan: the Removal Pack (offer or bought). */ slot?: React.ReactNode }) {
   // Fixed at mount: the URL loses ?new=1 below and a later refresh must not cut the animation short or replay it.
   const [isNew] = useState(fresh);
   const [fixed, setFixed] = useState(() => new Set(fixedIds));
@@ -269,6 +269,8 @@ export function UnlockReveal({ scanId, caseId, name, isNew: fresh, groups, fixed
 
         <div className="grid gap-3">{children}</div>
       </div>
+
+      {slot}
 
       {all.length > 0 && (
       <section className="mt-12 md:mt-16">

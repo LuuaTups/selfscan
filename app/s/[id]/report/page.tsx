@@ -5,7 +5,7 @@ import { getEntitlement, getFindings, loadScan, scorePercentile } from '@/lib/sc
 import { settlePurchase } from '@/lib/checkout';
 import { aiEnabled, deepRead, type DeepRead } from '@/lib/ai';
 import { archetype, confirmed, countByCategory, exposureScore, isBreach, isCoverage, matched, removable } from '@/lib/scoring';
-import { PRICES, REMOVAL_ONCE, SKU_META, money, APP_URL } from '@/lib/config';
+import { BRAND, PRICES, REMOVAL_PACK, SKU_META, money, APP_URL } from '@/lib/config';
 import { CATEGORY_LABEL, type Category } from '@/lib/search/types';
 import { TrackView } from '@/components/ui';
 import { TrackBehavior } from '@/components/AnalyticsTracker';
@@ -14,7 +14,10 @@ import { ScoreGauge, TierScale } from '@/components/ScoreGauge';
 import { Footer } from '@/components/Footer';
 import { UnlockReveal } from './UnlockReveal';
 import { IconBriefcase, IconHeart, IconAlert, IconTrash } from '@/components/icons';
-import { BuyDeepRead, PostPurchaseOffers } from './UpsellModal';
+import { BuyDeepRead } from './UpsellModal';
+import { RemovalPackOffer } from './RemovalPackOffer';
+import { RemovalPack } from './RemovalPack';
+import { loadRemovalPack } from '@/lib/removal-pack-server';
 import { ShareSection } from './ShareSection';
 import { Unlocking } from './Unlocking';
 import { DiscoveredMedia } from './DiscoveredMedia';
@@ -67,12 +70,25 @@ export default async function Report({ params, searchParams }: { params: Promise
     }
   }
 
-  // One-time offers on the saved card, right after the purchase (UpsellModal.tsx). Neither changes the plan, and neither is offered
-  // when there is nothing for it to work on, or when the payment was just refunded.
+  // The post-unlock offer is the one-time DIY Removal Pack (RemovalPackOffer.tsx): a card in the report, never a modal, built only
+  // from this scan's real findings. Not offered when there is nothing to remove, or when the payment was just refunded.
   const brokers = removable(findings).length;
-  const offerDeepRead = !ent.deepRead && aiEnabled() && own.length > 0 && !ent.refunded;
-  const offerRemoval = !ent.removal && brokers > 0 && !ent.refunded;
-  if (isNew && (offerDeepRead || offerRemoval)) await q('update scans set upsell_shown_at = coalesce(upsell_shown_at, now()) where id = $1', [id]);
+  const pack = await loadRemovalPack(scan, user);
+  const offerPack = !ent.removalPack && pack.items.length > 0 && !ent.refunded;
+  if (isNew && offerPack) await q('update scans set upsell_shown_at = coalesce(upsell_shown_at, now()) where id = $1', [id]);
+  const recheck = new Date(pack.recheckDate);
+  const packSlot = ent.removalPack ? (
+    <RemovalPack
+      scanId={id}
+      brand={BRAND}
+      items={pack.items}
+      letters={pack.letters}
+      recheckDate={recheck.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
+      recheckDue={recheck.getTime() <= Date.now()}
+    />
+  ) : offerPack ? (
+    <RemovalPackOffer scanId={id} items={pack.items.length} brokers={pack.counts.data_broker} price={money(REMOVAL_PACK.amount, REMOVAL_PACK.currency)} fresh={isNew} />
+  ) : null;
 
   const grouped = [
     { label: 'Data breaches with your email', items: findings.filter(isBreach) },
@@ -113,7 +129,7 @@ export default async function Report({ params, searchParams }: { params: Promise
         </div>
       )}
 
-      <UnlockReveal scanId={id} caseId={caseNumber(id)} name={scan.name} isNew={isNew} fixedIds={fixedIds} groups={grouped}>
+      <UnlockReveal scanId={id} caseId={caseNumber(id)} name={scan.name} isNew={isNew} fixedIds={fixedIds} groups={grouped} slot={packSlot}>
         <section className="card p-5 sm:p-6">
           <ScoreGauge score={score} percentile={percentile} tag={archetype(score).label} />
           <div className="mt-5">
@@ -173,15 +189,6 @@ export default async function Report({ params, searchParams }: { params: Promise
         <Link href="/account" className="link">Manage account &amp; subscriptions</Link>
       </p>
 
-      <PostPurchaseOffers
-        scanId={id}
-        fresh={isNew}
-        deepRead={offerDeepRead}
-        removal={offerRemoval}
-        brokers={brokers}
-        deepReadPrice={money(PRICES.deep_read)}
-        removalPrice={money(REMOVAL_ONCE)}
-      />
       <Footer />
     </div>
   );

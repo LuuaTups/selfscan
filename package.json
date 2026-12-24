@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/register.mjs --test tests/*.test.ts",
     "stripe:setup": "node --env-file-if-exists=.env.local scripts/stripe-setup.mjs",
     "deploy": "bash scripts/deploy.sh"
   },

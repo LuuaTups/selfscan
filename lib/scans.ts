@@ -213,6 +213,8 @@ export type Entitlement = {
   pausedUntil: Date | null;
   /** Bought once for this report, or an older removal subscription. */
   removal: boolean;
+  /** The DIY Removal Pack, bought for this report: a paid purchase with 'removal_pack' that was not refunded. */
+  removalPack: boolean;
   /** Refunded by the old payer-name check (removed; no new purchase gets this). */
   mismatchRefund: boolean;
   /** Refunded (old automatic refunds, or by hand) — the report stays unlocked. */
@@ -220,7 +222,7 @@ export type Entitlement = {
 };
 
 export async function getEntitlement(scan: ScanRow, user: User | null): Promise<Entitlement> {
-  const base: Entitlement = { covered: false, level: 'score', plan: null, deepRead: false, alertsUntil: null, pausedUntil: null, removal: false, mismatchRefund: false, refunded: false };
+  const base: Entitlement = { covered: false, level: 'score', plan: null, deepRead: false, alertsUntil: null, pausedUntil: null, removal: false, removalPack: false, mismatchRefund: false, refunded: false };
   if (!user) return base;
 
   const [purchases, subs] = await Promise.all([
@@ -239,10 +241,12 @@ export async function getEntitlement(scan: ScanRow, user: User | null): Promise<
   const covered = purchases.some((p) => p.kind === 'checkout' && p.status === 'paid') || namesMatch(scan.name, user.name);
 
   const paidItems = new Set<Sku>();
+  const itemsOf = (p: { items: Sku[] | string }): Sku[] => (typeof p.items === 'string' ? JSON.parse(p.items) : p.items);
+  const removalPack = purchases.some((p) => p.status === 'paid' && !p.refunded_at && itemsOf(p).includes('removal_pack'));
   for (const p of purchases) {
     if (p.status === 'refunded_mismatch') base.mismatchRefund = true;
     else {
-      (typeof p.items === 'string' ? JSON.parse(p.items) : p.items).forEach((i: Sku) => paidItems.add(i));
+      itemsOf(p).forEach((i: Sku) => paidItems.add(i));
       if (p.refunded_at) base.refunded = true;
     }
   }
@@ -267,6 +271,7 @@ export async function getEntitlement(scan: ScanRow, user: User | null): Promise<
     alertsUntil: full && plus?.current_period_end && !paused(plus) ? new Date(plus.current_period_end) : null,
     pausedUntil: full ? pausedUntil : null,
     removal: paidItems.has('removal') || subs.some((s) => s.sku === 'removal'),
+    removalPack,
   };
 }
 

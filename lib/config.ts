@@ -111,7 +111,8 @@ export const PAYWALL_HEADLINES = {
 // One plan is sold: the full report at a flat yearly price. The only discount is FIRST50 on the first year; it never goes up later.
 // basic_year = that plan · basic, plus, plus_year = no longer sold, kept for the people who still have them
 // deep_read, removal = one-time add-ons, bought after the report opens. removal was a subscription before: PRICES.removal is that old price.
-export type Sku = 'basic_year' | 'basic' | 'plus' | 'plus_year' | 'deep_read' | 'removal';
+// removal_pack = the one-time DIY Removal Pack (lib/removal-pack.ts): checklist, letters and PDF. Nothing is filed for the buyer.
+export type Sku = 'basic_year' | 'basic' | 'plus' | 'plus_year' | 'deep_read' | 'removal' | 'removal_pack';
 export type Plan = 'basic_year' | 'basic' | 'plus' | 'plus_year';
 
 /**
@@ -138,11 +139,24 @@ export const FIRST50 = { coupon: 'FIRST50', amount: 59 } as const;
  */
 export const MIN_CHARGE: number = 50;
 
-/** The one-time data-broker removal offered after the purchase. */
+/** Legacy: the one-time "we file it for you" removal. No longer offered; kept for the purchases that already have it. */
 export const REMOVAL_ONCE = 1999;
 
+/**
+ * The DIY Removal Pack: one-time, no subscription. The live Stripe product prod_VrlaTnVMHsVzu0 ("Mirror Removal Pack") and its
+ * one-time price. The PaymentIntent is created for exactly `amount` in `currency` (lib/checkout.ts → createRemovalPackPayment).
+ */
+export const REMOVAL_PACK = {
+  sku: 'removal_pack',
+  amount: 999,
+  currency: 'usd',
+  productId: 'prod_VrlaTnVMHsVzu0',
+  priceId: 'price_1Uq23MB5Ab6YCple4E1LYCpe',
+  lookupKey: 'selfscan_removal_pack_999_usd_v1',
+} as const;
+
 /** List prices. Only basic_year and deep_read can be bought at these; the rest feed the admin revenue estimate. */
-export const PRICES: Record<Sku, number> = { basic_year: YEARLY.amount, deep_read: 199, basic: 499, plus: 699, plus_year: 2999, removal: 499 };
+export const PRICES: Record<Sku, number> = { basic_year: YEARLY.amount, deep_read: 199, basic: 499, plus: 699, plus_year: 2999, removal: 499, removal_pack: REMOVAL_PACK.amount };
 
 export const SKU_META: Record<Sku, { name: string }> = {
   basic_year: { name: 'Full report' },
@@ -151,6 +165,7 @@ export const SKU_META: Record<Sku, { name: string }> = {
   plus_year: { name: 'Full report + auto-monitoring (yearly)' },
   deep_read: { name: 'AI deep read' },
   removal: { name: 'Data-broker removal' },
+  removal_pack: { name: 'Removal pack' },
 };
 
 export function money(amount: number, currency = CURRENCY) {

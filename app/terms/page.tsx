@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Footer } from '@/components/Footer';
-import { BRAND, COMPANY, FIRST50, PRICES, REMOVAL_ONCE, SUPPORT_EMAIL, YEARLY_PRICE, money } from '@/lib/config';
+import { BRAND, COMPANY, FIRST50, PRICES, REMOVAL_ONCE, REMOVAL_PACK, SUPPORT_EMAIL, YEARLY_PRICE, money } from '@/lib/config';
 
 export const metadata = { title: 'Terms' };
 
@@ -31,8 +31,15 @@ export default function Terms() {
       <p>Where the first-year offer is shown and you choose it, the first year costs {money(FIRST50.amount)}. It then renews at the regular {YEARLY_PRICE} until you cancel.</p>
       <p>The AI deep read, where it is offered at checkout or inside your report, is an optional one-time {money(PRICES.deep_read)}. It does not renew and does not change your plan.</p>
       <p>
-        The data-broker removal, where it is offered after you unlock your report, is an optional one-time {money(REMOVAL_ONCE)}. We send the opt-out request for each data-broker listing
-        in that report. The sites decide how fast they act, usually within days to a few weeks, and we can&apos;t guarantee that every one complies. It does not renew and does not change your plan.
+        The Removal Pack, where it is offered inside your unlocked report, is an optional one-time {money(REMOVAL_PACK.amount, REMOVAL_PACK.currency)} payment. It is not a
+        subscription and nothing renews. It is a do-it-yourself pack built from that report&apos;s findings: a removal checklist with each site&apos;s official opt-out
+        or removal page, the steps and typical processing times, prefilled request letters (GDPR, CCPA/CPRA, data broker, Google and Wayback Machine) and a PDF of
+        it all. {BRAND} does not submit any removal request for you; you send each one yourself, and the sites decide whether and how fast they act. It does not
+        change your plan. One-time purchases are non-refundable, except where the law requires a refund.
+      </p>
+      <p>
+        If you bought the earlier one-time data-broker removal ({money(REMOVAL_ONCE)}), we send the opt-out requests for the listings in that report as described when
+        you bought it.
       </p>
       <p>If you subscribed earlier to a different plan, its price and billing period stay as they were shown to you at checkout.</p>
       <h2 className="pt-5 font-display text-[28px] leading-tight text-ink">Cancellation and refunds</h2>
@@ -41,6 +48,7 @@ export default function Terms() {
         email you subscribed with. We process the request within 2 business days, and it stops all future renewals. Payments for the current paid period
         are non-refundable, except where the law requires a refund.
       </p>
+      <p>One-time purchases (the AI deep read and the Removal Pack) are non-refundable, except where the law requires a refund.</p>
       <p>{BRAND} is not a consumer reporting agency and must not be used for employment, tenant screening, credit or insurance decisions.</p>
       <p>Questions or problems: {SUPPORT_EMAIL}</p>
     </article>

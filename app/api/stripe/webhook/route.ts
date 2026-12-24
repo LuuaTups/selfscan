@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type Stripe from 'stripe';
 import { stripe } from '@/lib/stripe';
 import { q, q1 } from '@/lib/db';
-import { cancelNow, settlePurchase, subscriptionForPayment, syncSubscription } from '@/lib/checkout';
+import { cancelNow, settleByPaymentIntent, settlePurchase, subscriptionForPayment, syncSubscription } from '@/lib/checkout';
 import { adminAlert } from '@/lib/alert';
 import { rewardOnFirstRenewal } from '@/lib/referral';
 
@@ -43,8 +43,9 @@ async function handle(event: Stripe.Event) {
   switch (event.type) {
     case 'payment_intent.succeeded': {
       const purchaseId = event.data.object.metadata?.purchase_id;
-      if (!purchaseId) break;
-      const r = await settlePurchase(purchaseId);
+      // No purchase_id (created elsewhere, or metadata lost): find the purchase by its PaymentIntent. Not ours → nothing to do.
+      const r = purchaseId ? await settlePurchase(purchaseId) : await settleByPaymentIntent(event.data.object.id);
+      if (!r) break;
       // Paid but someone else holds the settle lease (or it crashed): fail so Stripe retries after the lease expires.
       if (r.status === 'pending') throw new Error(`settle pending ${purchaseId}`);
       break;

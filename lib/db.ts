@@ -241,6 +241,17 @@ create table if not exists removal_requests (
   unique (user_id, finding_id)
 );
 
+-- The DIY Removal Pack's checklist (lib/removal-pack.ts): one row per ticked item. item_key is the item's stable hash, so a
+-- re-generated pack keeps its ticks. Goes with the scan and the account.
+create table if not exists removal_pack_progress (
+  scan_id text not null references scans(id) on delete cascade,
+  user_id text not null references users(id) on delete cascade,
+  item_key text not null,
+  done boolean not null default false,
+  updated_at timestamptz not null default now(),
+  primary key (scan_id, user_id, item_key)
+);
+
 -- Cancelling is by request only: a customer asks (/account, /cancel, or "Delete my data" with a paid plan) and the owner cancels
 -- by hand in Stripe. No foreign keys on purpose: a request must outlive the account and the scans it was matched to.
 create table if not exists cancel_requests (

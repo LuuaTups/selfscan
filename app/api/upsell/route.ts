@@ -6,7 +6,9 @@ import { allow } from '@/lib/ratelimit';
 import { aiEnabled } from '@/lib/ai';
 import { removable } from '@/lib/scoring';
 
-const isAddOn = (v: unknown): v is AddOn => v === 'deep_read' || v === 'removal';
+// The old $19.99 "we file it for you" removal is no longer sold: only the deep read is bought here. (The DIY Removal Pack has its own
+// route, /api/upsell/removal-pack.)
+const isAddOn = (v: unknown): v is AddOn => v === 'deep_read';
 
 // The one-time add-ons (AI deep read, data-broker removal), on the saved card. Only ever called by a tap on a button that shows the price. Nothing sold here renews or changes the plan.
 export async function POST(req: Request) {
