@@ -24,10 +24,12 @@ export class Cooldowns<K extends string> {
   private until = new Map<K, number>();
   private strikes = new Map<K, number>();
   private probing = new Set<K>();
-  constructor(
-    private rules: Record<K, CooldownRule>,
-    private now: () => number = Date.now,
-  ) {}
+  private rules: Record<K, CooldownRule>;
+  private now: () => number;
+  constructor(rules: Record<K, CooldownRule>, now: () => number = Date.now) {
+    this.rules = rules;
+    this.now = now;
+  }
 
   /** Whether a request may go out now. A service that was refused gets one probe at a time once its wait is over. */
   open(k: K): boolean {
@@ -85,10 +87,12 @@ export class Cooldowns<K extends string> {
 export class TtlCache<V> {
   private store = new Map<string, { at: number; ttl: number; value: V }>();
   private pending = new Map<string, Promise<V>>();
-  constructor(
-    private max = 300,
-    private now: () => number = Date.now,
-  ) {}
+  private max: number;
+  private now: () => number;
+  constructor(max = 300, now: () => number = Date.now) {
+    this.max = max;
+    this.now = now;
+  }
 
   get(key: string): V | undefined {
     const hit = this.store.get(key);
