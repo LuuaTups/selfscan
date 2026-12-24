@@ -18,8 +18,16 @@ export async function GET(req: Request, ctx: { params: Promise<{ token: string }
     const own = await q1('select 1 from purchases where user_id = $1 and scan_id = $2 union all select 1 from scans where id = $2 and user_id = $1 limit 1', [link.userId, scan.id]);
     if (own) await setUserSession(link.userId);
   }
-  const dest = link.next === 'account' ? '/account' : `/s/${scan.id}/${link.next === 'report' ? 'report' : 'results'}?from=email`;
-  const res = NextResponse.redirect(new URL(dest, url));
+  const dest = new URL(link.next === 'account' ? '/account' : `/s/${scan.id}/${link.next === 'report' ? 'report' : 'results'}`, url);
+  if (link.next !== 'account') {
+    // "Open in Safari / Chrome" from an in-app browser (Paywall.tsx → InAppHint) adds from=inapp, ?pay=1 (straight back to the
+    // checkout) and the ad's utm/intent values. Only those pass through; everything else on the link is dropped.
+    const from = url.searchParams.get('from') === 'inapp' ? 'inapp' : 'email';
+    dest.searchParams.set('from', from);
+    if (url.searchParams.get('pay') === '1') dest.searchParams.set('pay', '1');
+    for (const [k, v] of url.searchParams) if ((k.startsWith('utm_') || k === 'intent') && v.length <= 200) dest.searchParams.set(k, v);
+  }
+  const res = NextResponse.redirect(dest);
   res.cookies.set(VISITOR_COOKIE, scan.visitor_id, { httpOnly: true, sameSite: 'lax', secure: IS_PROD, path: '/', maxAge: 60 * 60 * 24 * 365 });
   return res;
 }

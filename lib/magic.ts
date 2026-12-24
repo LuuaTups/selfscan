@@ -19,6 +19,20 @@ export async function magicLink(scanId: string, next: 'results' | 'report' | 'ac
   return `${APP_URL}/r/${token}`;
 }
 
+/**
+ * "Open in Safari / Chrome" from an in-app browser (Paywall.tsx → InAppHint): the other browser has none of this one's
+ * cookies, so a plain /s/<id>/results link would not open there. Same as an emailed results link — reopens the scan only,
+ * never signs anyone in or opens a paid report — but short-lived, because it is copied around by hand.
+ */
+export async function handoffPath(scanId: string) {
+  const token = await new SignJWT({ s: scanId, n: 'results' })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt()
+    .setExpirationTime('2h')
+    .sign(secret());
+  return `/r/${token}`; // a path: the browser adds its own origin
+}
+
 export async function readMagicLink(token: string): Promise<{ scanId: string; next: string; userId: string | null } | null> {
   try {
     const { payload } = await jwtVerify(token, secret());

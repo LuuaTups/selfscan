@@ -38,14 +38,23 @@ const withDeepReadPrice = (intro: boolean) => money(dueToday(intro) + PRICES.dee
 /** Next to every pay button while the deep read is ticked: it is a second charge, and a wallet sheet only shows the first. */
 const DEEP_READ_TERMS = `Plus ${DEEP_READ_PRICE} once for the AI deep read, as a separate payment on the same card right after. It does not renew.`;
 
+type InApp = 'TikTok' | 'Instagram' | 'Facebook';
 /** TikTok / Instagram / Facebook in-app browsers: Apple Pay is switched off there, card is the main path. */
-function inAppBrowser(): string | null {
+function inAppBrowser(): InApp | null {
   if (typeof navigator === 'undefined') return null;
   const ua = navigator.userAgent;
   if (/musical_ly|BytedanceWebview|TikTok/i.test(ua)) return 'TikTok';
   if (/Instagram/i.test(ua)) return 'Instagram';
-  if (/FBAN|FBAV|FB_IAB/i.test(ua)) return 'Facebook';
+  if (/FBAN|FBAV|FB_IAB|FBIOS|FB4A/i.test(ua)) return 'Facebook';
   return null;
+}
+type Os = 'ios' | 'android' | 'other';
+function platform(): Os {
+  if (typeof navigator === 'undefined') return 'other';
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
+  if (/Android/i.test(ua)) return 'android';
+  return 'other';
 }
 
 /** Apple and Google Pay are only promised where the browser offers them. */
@@ -890,6 +899,9 @@ function Checkout(p: {
         </label>
       )}
 
+      {/* In Facebook / Instagram / TikTok: a way out to the real browser. A hint only — everything below still works here. */}
+      <InAppHint scanId={p.scanId} />
+
       {/* The one line about who takes the payment and what happens after it, directly above every way to pay. */}
       <p className="mt-5 flex items-center gap-2 text-[13px] leading-snug text-silver">
         <IconLock size={14} className="shrink-0" /> Secure payment by Stripe · Your report opens right after payment
@@ -955,9 +967,6 @@ function Checkout(p: {
       )}
 
         <div ref={card} className={`scroll-mt-20 ${nativeFirst ? 'order-5' : 'order-1 mt-4'}`}>
-          {app && wallets?.native === false && (
-            <p className="mb-3 text-[13px] leading-snug text-mute">Apple Pay and Google Pay don&apos;t work inside {app}&apos;s browser — card payment works the same.</p>
-          )}
           {editEmail ? (
             <div className="mb-3">
               <label htmlFor="checkout-email" className="mb-1.5 block text-[14px] text-mute">Email</label>
@@ -1048,6 +1057,124 @@ function Checkout(p: {
 }
 
 /** What is bought and what is charged now, before any way to pay. */
+const BROWSER: Record<Os, string> = { ios: 'Safari', android: 'Chrome', other: 'Safari/Chrome' };
+/** The ad's values that travel with the handoff link, so the paid visit is still credited to its ad. */
+const KEEP_PARAMS = /^(utm_[a-z]+|intent)$/;
+
+/**
+ * Inside Facebook / Instagram / TikTok: Apple Pay, Google Pay and saved cards often don't work there. Offers the real browser,
+ * with a signed link (api/scans/[id]/handoff → /r/<token>) because that browser has none of this one's cookies and a plain
+ * results link would not open there. Only a hint: it never covers or replaces the payment form below it.
+ */
+function InAppHint({ scanId }: { scanId: string }) {
+  // Read after mount: the server render has no user agent, and the first client render must match it.
+  const [env, setEnv] = useState<{ app: InApp; os: Os } | null>(null);
+  const [target, setTarget] = useState<string | null>(null);
+  const [copied, setCopied] = useState<'ok' | 'failed' | null>(null);
+
+  useEffect(() => {
+    const app = inAppBrowser();
+    if (!app) return;
+    const os = platform();
+    setEnv({ app, os });
+    // Once per scan, also across reloads.
+    const k = `mirror_once_inapp_detected_${scanId}`;
+    let seen = false;
+    try {
+      seen = !!localStorage.getItem(k);
+      localStorage.setItem(k, '1');
+    } catch {}
+    if (!seen) {
+      track('inapp_detected', { app, os }, scanId);
+      trackBehavior('inapp_detected', { scanId, app, os });
+    }
+
+    const keep = new URLSearchParams();
+    new URLSearchParams(location.search).forEach((v, key) => KEEP_PARAMS.test(key) && keep.set(key, v));
+    keep.set('from', 'inapp');
+    keep.set('pay', '1');
+    let live = true;
+    fetch(`/api/scans/${scanId}/handoff`, { method: 'POST' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { path?: string } | null) => {
+        if (live && d?.path?.startsWith('/r/')) setTarget(`${location.origin}${d.path}?${keep}`);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [scanId]);
+
+  if (!env) return null;
+  const browser = BROWSER[env.os];
+  // iOS 17+ opens x-safari-https:// links in Safari; Android opens an intent:// link in Chrome, or the plain link if it can't.
+  const bare = target?.replace(/^https?:\/\//, '');
+  const openHref = !target || !bare ? null
+    : env.os === 'ios' ? `x-safari-https://${bare}`
+    : env.os === 'android' ? `intent://${bare}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(target)};end`
+    : null;
+  const clicked = (action: 'open' | 'copy') => {
+    track('inapp_open_browser_click', { app: env.app, os: env.os, action }, scanId);
+    trackBehavior('inapp_open_browser_click', { scanId, app: env.app, os: env.os, action });
+  };
+
+  async function copy() {
+    if (!target) return;
+    clicked('copy');
+    try {
+      await navigator.clipboard.writeText(target);
+      setCopied('ok');
+    } catch {
+      // Some in-app browsers block the clipboard API: the old way still works there.
+      const t = document.createElement('textarea');
+      t.value = target;
+      t.setAttribute('readonly', '');
+      t.style.position = 'fixed';
+      t.style.opacity = '0';
+      document.body.appendChild(t);
+      t.select();
+      const ok = (() => {
+        try {
+          return document.execCommand('copy');
+        } catch {
+          return false;
+        }
+      })();
+      t.remove();
+      setCopied(ok ? 'ok' : 'failed');
+    }
+  }
+
+  return (
+    <div className="mt-5 rounded-[3px] border border-line-strong bg-surface-2 px-4 py-3.5" role="note">
+      <p className="text-[15px] font-semibold leading-snug text-ink">Paying is easier in {browser}</p>
+      <p className="mt-1 text-[13px] leading-snug text-silver">In-app browsers often block Apple Pay, Google Pay and saved cards. Your scan results carry over.</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {openHref && (
+          <a href={openHref} onClick={() => clicked('open')} className="btn-ghost min-h-11! w-auto! px-4! text-[14px]! font-medium text-ink!">
+            Open in {browser}
+          </a>
+        )}
+        <button
+          type="button"
+          onClick={copy}
+          disabled={!target}
+          className={`${openHref ? 'h-11 px-2 underline underline-offset-2' : 'btn-ghost min-h-11! w-auto! px-4!'} text-[14px] font-medium text-ink disabled:opacity-50`}
+        >
+          Copy link
+        </button>
+      </div>
+      <p className="mt-2 text-[12px] leading-snug text-mute" aria-live="polite">
+        {copied === 'ok'
+          ? `Copied — paste in ${browser}.`
+          : copied === 'failed'
+            ? `Couldn’t copy here. Pay below — card payment works in this browser too.`
+            : `Or copy the link and paste it in ${browser}. You can also just pay below.`}
+      </p>
+    </div>
+  );
+}
+
 function OrderSummary({ deepRead, intro }: { deepRead: boolean; intro: boolean }) {
   return (
     <section aria-label="Order summary" className="sheet-row pt-5! text-[15px] leading-snug">
