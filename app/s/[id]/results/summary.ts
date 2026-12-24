@@ -64,14 +64,65 @@ const EMPTY: Record<Focus, string> = {
   brokers: 'No broker listing matched you on the first pass.',
 };
 
+/**
+ * The ads that frame a situation rather than ask about one kind (lib/intents.ts → the ?intent= values without a FOCUS): their
+ * headline over the open pages this scan found. Only used when there are some (t.pages > 0); every number is this scan's.
+ */
+const INTENT_TITLE: Record<string, (t: Tally) => string> = {
+  date: (t) => `Your date can open ${openTraces(t)} on you tonight.`,
+  recruiter: (t) => `Recruiters can open ${openTraces(t)} on you right now.`,
+  scam: (t) => (t.brokers ? `Getting scam calls? ${t.brokers} people-search ${s(t.brokers, 'record')} ${s(t.brokers, 'matches', 'match')} you.` : `Anyone calling you can pull up ${openTraces(t)} on you.`),
+  old: (t) => (t.openAccounts ? `${t.openAccounts} old ${s(t.openAccounts, 'account trace')} still ${s(t.openAccounts, 'leads', 'lead')} back to you.` : `${openTraces(t)} from your past ${s(t.pages, 'is', 'are')} still online.`),
+  self: (t) => `The internet still has ${openTraces(t)} on you.`,
+};
+
+export type CopyVariant = 'control' | 'curiosity';
+type Part = { n: number; one: string; many: string; plus?: boolean };
+
+/**
+ * What this scan matched, by kind, in counts that don't overlap: photos, open accounts, leaks, people-search records, other pages.
+ * A kind with nothing found is left out. Used by the conv_copy_v1 'curiosity' arm to name exactly what is sealed.
+ */
+export function matchedParts(t: Tally): Part[] {
+  const other = Math.max(0, t.pages - t.openAccounts - t.brokers);
+  const all: Part[] = [
+    { n: t.images, one: 'photo', many: 'photos' },
+    { n: t.openAccounts, one: 'account', many: 'accounts' },
+    { n: t.breaches, one: 'leak', many: 'leaks', plus: capped(t) },
+    { n: t.brokers, one: 'broker record', many: 'broker records' },
+    { n: other, one: 'page', many: 'pages' },
+  ];
+  return all.filter((x) => x.n > 0);
+}
+/** "3 photos, 2 accounts & 1 leak" — the first `max` kinds. */
+export function partsLine(parts: Part[], max = 3): string {
+  const words = parts.slice(0, max).map((x) => `${x.n}${x.plus ? '+' : ''} ${s(x.n, x.one, x.many)}`);
+  return words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} & ${words[words.length - 1]}`;
+}
+
+/** The main unlock button's words. 'curiosity' names what is sealed; with nothing matched both arms read the same. */
+export function unlockLabel(t: Tally, variant: CopyVariant): string {
+  const parts = matchedParts(t);
+  return variant === 'curiosity' && parts.length ? `Reveal ${partsLine(parts)}` : 'Unlock full report';
+}
+
 /** Headline and line at the top. `breachChecked`: the breach index answered, so "in none" is a real answer. */
-export function hero(t: Tally, concern: Concern | null, focus: Focus | null, breachChecked: boolean): { title: string; line: string } {
+export function hero(t: Tally, concern: Concern | null, focus: Focus | null, breachChecked: boolean, intent: string | null = null, variant: CopyVariant = 'control'): { title: string; line: string } {
+  const base = heroControl(t, concern, focus, breachChecked, intent);
+  const parts = matchedParts(t);
+  // The 'curiosity' arm: the exact kinds and counts sealed in this report as the headline, the framing of their ad as the line.
+  if (variant === 'curiosity' && parts.length) return { title: `Your search matched ${partsLine(parts)}.`, line: `${base.title} Unlock to see each one, with its exact link.` };
+  return base;
+}
+
+function heroControl(t: Tally, concern: Concern | null, focus: Focus | null, breachChecked: boolean, intent: string | null): { title: string; line: string } {
   const direct = focus && answer(focus, t);
   if (direct) return direct;
   const lead = !focus ? '' : focus === 'leaks' && !breachChecked ? 'The breach index did not answer this time. ' : `${EMPTY[focus]} `;
+  const framed = !focus && intent ? INTENT_TITLE[intent] : undefined;
   if (t.pages)
     return {
-      title: `${WHO[concern ?? 'curious']} ${openTraces(t)} right now.`,
+      title: framed ? framed(t) : `${WHO[concern ?? 'curious']} ${openTraces(t)} right now.`,
       line: `${lead}${t.breaches ? `${inBreaches(t)}${withPasswords(t)} ` : ''}${isMostlySure(t) ? 'Anyone searching you can pull this up in seconds.' : 'Anyone searching a name or username like yours can pull this up in seconds.'}`,
     };
   if (t.breaches) return { title: inBreaches(t), line: `${lead}${withPasswords(t).trim() || 'Anyone holding the leaked file has your address.'} Old logins are the first thing strangers try.` };

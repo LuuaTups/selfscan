@@ -26,6 +26,8 @@ export function tally(found: Finding[], directories: Finding[], images: number) 
     brokers: pages.filter((f) => f.category === 'broker').length,
     /** a profile, an old account, or a breached site they had an account on */
     accounts: found.filter((f) => f.category === 'social' || f.category === 'old_account').length,
+    /** the same without the breaches: profiles and old accounts that are open pages, so it never overlaps `breaches` */
+    openAccounts: pages.filter((f) => f.category === 'social' || f.category === 'old_account').length,
     threads: pages.filter((f) => f.category === 'mention' || matchType(f) === 'Forum thread' || matchType(f) === 'Archived page').length,
   };
 }

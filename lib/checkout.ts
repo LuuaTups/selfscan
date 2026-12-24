@@ -50,6 +50,61 @@ const NOT_CONFIRMED = 'The price could not be confirmed, so nothing was charged.
 /** The first-year offer can't be charged as shown. Nothing was taken; the buyer goes back to the flat price and decides again. */
 export class OfferUnavailable extends Error {}
 
+/** Set once Stripe has refused Link on this account (not activated): every checkout after that is card only. */
+let linkRejected = false;
+/** The ways to pay a checkout's first invoice. Link saves a card for people without Apple Pay or Google Pay. */
+export const checkoutMethodTypes = (): string[] => (linkRejected ? ['card'] : ['card', 'link']);
+const isLinkRejected = (e: any) =>
+  !linkRejected && e?.type === 'StripeInvalidRequestError' && /payment_method_types|payment_settings/.test(`${e?.param ?? ''} ${e?.message ?? ''}`) && /\blink\b/i.test(String(e?.message ?? ''));
+
+/**
+ * A retry on the same report (a declined card, a second tap, the offer applied): the unfinished subscription from the last
+ * attempt is handed out again instead of a second one, when it can still be paid exactly as shown now — same offer, same
+ * amount, and its payment still waiting for a card. Otherwise null, and the caller retires it and starts a fresh one.
+ */
+export async function reuseCheckout(opts: {
+  purchase: { id: string; amount: number };
+  sub: Stripe.Subscription;
+  user: User;
+  intro: boolean;
+  consent: string;
+  consentIp?: string;
+  email?: string | null;
+}): Promise<{ purchaseId: string; clientSecret: string; amount: number; reused: true } | null> {
+  const { purchase, sub, intro } = opts;
+  const amount = intro ? FIRST50.amount : YEARLY.amount;
+  if (sub.status !== 'incomplete') return null;
+  if ((sub.metadata?.offer === FIRST50.coupon) !== intro) return null; // the offer was applied or dropped since
+  if (purchase.amount !== amount) return null;
+  const invoice = typeof sub.latest_invoice === 'object' ? sub.latest_invoice : null;
+  if (!invoice || invoice.total !== amount || invoice.currency !== YEARLY.currency || invoice.status !== 'open') return null;
+  const clientSecret = clientSecretOf(sub);
+  if (!clientSecret) return null;
+  const s = stripe();
+  let piId: string | null = null;
+  try {
+    const pays = await s.invoicePayments.list({ invoice: invoice.id!, limit: 3 });
+    piId = idOf(pays.data.find((x) => x.status === 'open')?.payment?.payment_intent as any) ?? idOf(pays.data[0]?.payment?.payment_intent as any);
+  } catch {}
+  piId ??= clientSecret.split('_secret_')[0] || null;
+  if (!piId) return null;
+  const pi = await s.paymentIntents.retrieve(piId).catch(() => null);
+  if (!pi || pi.client_secret !== clientSecret) return null;
+  // A declined card or a dropped 3-D Secure check puts it back here; anything else (succeeded, processing, canceled, waiting on the bank) is never reused.
+  if (pi.status !== 'requires_payment_method' || pi.amount !== amount || pi.currency !== YEARLY.currency) return null;
+  // Made before Link was offered: the form would let them choose a way this payment can't take.
+  if (!checkoutMethodTypes().every((t) => pi.payment_method_types.includes(t))) return null;
+  // The consent record follows the terms that are on screen for this tap.
+  const got = await q(
+    `update purchases set consent_text = $2, consent_at = now(), consent_ip = $3, withdrawal_waived = true, withdrawal_text = $4, withdrawal_waived_at = now()
+      where id = $1 and status = 'pending' returning id`,
+    [purchase.id, opts.consent, opts.consentIp ?? null, WITHDRAWAL_WAIVER],
+  );
+  if (!got.length) return null;
+  if (opts.email) await ensureCustomer(opts.user, opts.email).catch(() => {});
+  return { purchaseId: purchase.id, clientSecret, amount, reused: true };
+}
+
 /** Paywall checkout: one yearly subscription with one line, at the one price, or with FIRST50 off its first year. No schedule, no add-ons. */
 export async function createCheckout(opts: { scan: ScanRow; user: User; consent: string; /** they ticked the withdrawal box; the route refuses a checkout without it */ withdrawalWaived: true; /** with the first-year offer (the route has checked that it is theirs and that it works) */ intro?: boolean; consentIp?: string; email?: string | null }) {
   const { scan, user, consent, intro = false } = opts;
@@ -63,20 +118,30 @@ export async function createCheckout(opts: { scan: ScanRow; user: User; consent:
   const purchaseId = id('pur');
   const s = stripe();
 
-  const sub = await s.subscriptions.create({
-    customer,
-    items: [{ price, quantity: 1 }],
-    ...(intro ? { discounts: [{ coupon: FIRST50.coupon }] } : {}),
-    payment_behavior: 'default_incomplete',
-    // Card only (Apple Pay and Google Pay are cards). Same as allowedPaymentMethodTypes in Paywall.tsx, and keeps Link out of the checkout.
-    payment_settings: { save_default_payment_method: 'on_subscription', payment_method_types: ['card'] },
-    expand: ['latest_invoice.confirmation_secret'],
-    metadata: { purchase_id: purchaseId, scan_id: scan.id, user_id: user.id, items: items.join(','), ...(intro ? { offer: FIRST50.coupon } : {}) },
-  }).catch((e: any) => {
-    if (!intro || e?.param?.startsWith?.('discounts') !== true) throw e;
-    first50Failed(); // the coupon was deleted or used up since it was checked
-    throw new OfferUnavailable();
-  });
+  const create = (types: string[]) =>
+    s.subscriptions.create({
+      customer,
+      items: [{ price, quantity: 1 }],
+      ...(intro ? { discounts: [{ coupon: FIRST50.coupon }] } : {}),
+      payment_behavior: 'default_incomplete',
+      // Card (Apple Pay and Google Pay are cards) and Link. Same list as allowedPaymentMethodTypes in Paywall.tsx.
+      payment_settings: { save_default_payment_method: 'on_subscription', payment_method_types: types },
+      expand: ['latest_invoice.confirmation_secret'],
+      metadata: { purchase_id: purchaseId, scan_id: scan.id, user_id: user.id, items: items.join(','), ...(intro ? { offer: FIRST50.coupon } : {}) },
+    });
+  const sub = await create(checkoutMethodTypes())
+    .catch((e: any) => {
+      // Link isn't active on this Stripe account: card only from now on, so card payments never break.
+      if (!isLinkRejected(e)) throw e;
+      console.error('[checkout] Link rejected by Stripe, using card only:', e?.message);
+      linkRejected = true;
+      return create(checkoutMethodTypes());
+    })
+    .catch((e: any) => {
+      if (!intro || e?.param?.startsWith?.('discounts') !== true) throw e;
+      first50Failed(); // the coupon was deleted or used up since it was checked
+      throw new OfferUnavailable();
+    });
   // The invoice must be exactly the price on screen. If anything in Stripe changes it (a customer discount, tax), stop before anyone pays.
   // (total, not amount_due: a customer's credit balance may lower what is due.)
   const invoice = sub.latest_invoice as Stripe.Invoice | null;

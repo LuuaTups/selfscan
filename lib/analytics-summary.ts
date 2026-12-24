@@ -17,6 +17,20 @@ export type FunnelStep = {
   overall_rate: number;
 };
 type Counts = { sessions: number; scans: number; unlock_clicks: number; checkouts: number; purchases: number };
+export type ExperimentArm = {
+  variant: string;
+  results: number;
+  unlocks: number;
+  checkouts: number;
+  purchases: number;
+  unlock_rate: number;
+  checkout_rate: number;
+  purchase_rate: number;
+  /** checkouts started per unlock click session */
+  unlock_to_checkout: number;
+};
+/** The running tests and their arms (lib/flags.ts). Constants only: they are interpolated into SQL. */
+const EXPERIMENTS: { name: string; variants: string[] }[] = [{ name: 'conv_copy_v1', variants: ['control', 'curiosity'] }];
 export type SessionEvent = { created_at: string; event_name: string; path: string; metadata_json: Record<string, unknown> };
 export type Summary = {
   range: Range;
@@ -26,6 +40,8 @@ export type Summary = {
   /** By hero pill. Sessions that neither tapped a pill nor scanned have no intent and are left out. */
   intents: (Counts & { intent: string; label: string; scan_rate: number; unlock_rate: number; checkout_rate: number; purchase_rate: number })[];
   devices: (Counts & { device_type: string; conversion_rate: number })[];
+  /** A/B tests, one row per arm. Sessions are counted by the arm their funnel events carry (metadata ab_variant). Rates are of results views. */
+  experiments: { name: string; variants: ExperimentArm[] }[];
   top_triggers: { teasers: { source: string; category: string; clicks: number; sessions: number }[]; surfaces: { surface: string; clicks: number; sessions: number }[] };
   recent_sessions: {
     session_id: string;
@@ -90,7 +106,23 @@ export async function analyticsSummary(range: Range): Promise<Summary> {
     count(*) filter (where checkout)::int as checkouts,
     count(*) filter (where purchase)::int as purchases`;
 
-  const [overview, steps, attribution, intents, devices, teasers, surfaces, recent] = await Promise.all([
+  // One arm per session: the first one its events carried.
+  const arms = (e: (typeof EXPERIMENTS)[number]) => `
+    with s as (
+      select session_id,
+        (array_agg(metadata_json->>'ab_variant' order by id) filter (where metadata_json->>'ab_variant' in (${e.variants.map((v) => `'${v}'`).join(', ')})))[1] as variant,
+        bool_or(event_name = 'results_viewed') as results,
+        bool_or(event_name = 'unlock_cta_clicked') as unlock,
+        bool_or(event_name = 'checkout_started') as checkout,
+        bool_or(event_name = 'checkout_completed') as purchase
+      from analytics_events where ${where} and session_id in (select session_id from analytics_events where ${where} and metadata_json ? 'ab_variant')
+      group by session_id
+    )
+    select variant, count(*) filter (where results)::int as results, count(*) filter (where unlock)::int as unlocks,
+      count(*) filter (where checkout)::int as checkouts, count(*) filter (where purchase)::int as purchases
+    from s where variant is not null group by 1 order by 1`;
+
+  const [overview, steps, attribution, intents, devices, teasers, surfaces, recent, experimentData] = await Promise.all([
     q1<{ sessions: number; visitors: number; events: number; scroll: number | null; time: number | null }>(`
       select count(distinct session_id)::int as sessions, count(distinct visitor_id)::int as visitors, count(*)::int as events,
         round(avg(${num('max_scroll_pct', 100)}) filter (where event_name = 'page_exit'), 1)::float8 as scroll,
@@ -119,6 +151,7 @@ export async function analyticsSummary(range: Range): Promise<Summary> {
         bool_or(event_name = 'checkout_started') as reached_checkout,
         bool_or(event_name = 'checkout_completed') as purchased
       from analytics_events where ${where} group by session_id order by max(id) desc limit 30`),
+    Promise.all(EXPERIMENTS.map((e) => q<Omit<ExperimentArm, 'unlock_rate' | 'checkout_rate' | 'purchase_rate' | 'unlock_to_checkout'>>(arms(e)))),
   ]);
 
   // Timelines: the first 200 events of each of those sessions.
@@ -159,6 +192,14 @@ export async function analyticsSummary(range: Range): Promise<Summary> {
     attribution: attribution.map((r) => ({ ...r, ...rates(r) })),
     intents: intents.map((r) => ({ ...r, label: INTENTS.find((i) => i.id === r.intent)?.label ?? r.intent, ...rates(r) })),
     devices: devices.map((r) => ({ ...r, conversion_rate: rate(r.purchases, r.sessions) })),
+    experiments: EXPERIMENTS.map((e, i) => ({
+      name: e.name,
+      // Every arm gets a row, also before its first session.
+      variants: e.variants.map((v) => {
+        const r = experimentData[i].find((x) => x.variant === v) ?? { variant: v, results: 0, unlocks: 0, checkouts: 0, purchases: 0 };
+        return { ...r, unlock_rate: rate(r.unlocks, r.results), checkout_rate: rate(r.checkouts, r.results), purchase_rate: rate(r.purchases, r.results), unlock_to_checkout: rate(r.checkouts, r.unlocks) };
+      }),
+    })),
     top_triggers: { teasers, surfaces },
     recent_sessions: recent.map((r) => ({ ...r, first_seen: new Date(r.first_seen).toISOString(), events: events.get(r.session_id) ?? [] })),
   };

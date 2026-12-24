@@ -21,26 +21,36 @@ export function HeroUnlock({ scanId, label }: { scanId: string; label: string })
           trackBehavior('unlock_cta_clicked', { scanId, surface: 'results_header', price: YEARLY_PRICE });
           followToCheckout(e, { from: 'results_header', tracked: true });
         }}
-        className="btn-primary btn-danger min-h-[60px]! px-4! text-[18px]!"
+        className="btn-primary btn-danger min-h-[58px]! flex-wrap! gap-x-2! gap-y-0.5! px-4! py-2! text-center text-[17px]! leading-tight sm:text-[18px]!"
       >
-        <span>{label}</span>
+        <span className="min-w-0">{label}</span>
         <span aria-hidden>·</span>
         <span className="num whitespace-nowrap">{YEARLY_PRICE}</span>
       </a>
-      <p className="mt-3 text-[13px] leading-snug text-silver">
-        {YEARLY_PRICE} (basically free) · Cancel anytime
+      <p className="mt-2 text-[13px] leading-snug text-silver">
+        {PRICE} a year, flat · renews at {PRICE}/year · cancel anytime
       </p>
     </div>
   );
 }
 
 /**
- * The bar along the bottom, at every width: the price and what it does, nothing else.
- * It steps aside while the button at the top or #checkout-form is on screen (also when the page opens there).
+ * The bar along the bottom: what was matched, the price and the way in, nothing else. On a phone it is there from the first
+ * screen; on a wider screen it waits until the button at the top has scrolled away. It always steps aside while #checkout-form
+ * is on screen (also when the page opens there), so it never covers the pay button.
  */
-export function StickyUnlock({ scanId }: { scanId: string }) {
+export function StickyUnlock({ scanId, summary, cta }: { scanId: string; /** real counts of this scan, e.g. "14 results matched" */ summary: string; cta: string }) {
   /** What is on screen. null until the first measurement, so the bar never flashes over a checkout that is already in view. */
   const [seen, setSeen] = useState<{ hero: boolean; checkout: boolean } | null>(null);
+  const [wide, setWide] = useState(false);
+
+  useEffect(() => {
+    const m = window.matchMedia('(min-width: 768px)');
+    const on = () => setWide(m.matches);
+    on();
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
 
   useEffect(() => {
     const at = { hero: false, checkout: false };
@@ -59,7 +69,7 @@ export function StickyUnlock({ scanId }: { scanId: string }) {
     return () => o.disconnect();
   }, []);
 
-  const show = !!seen && !seen.hero && !seen.checkout;
+  const show = !!seen && !seen.checkout && !(wide && seen.hero);
   return (
     <div inert={!show} style={{ bottom: 'var(--consent-h, 0px)' }} className={`unlock-bar fixed inset-x-0 z-50 ${show ? '' : 'invisible translate-y-full opacity-0'}`}>
       <a
@@ -68,13 +78,13 @@ export function StickyUnlock({ scanId }: { scanId: string }) {
           trackBehavior('unlock_cta_clicked', { scanId, surface: 'sticky_bar', price: YEARLY_PRICE });
           followToCheckout(e, { from: 'sticky', tracked: true });
         }}
-        className="group mx-auto flex max-w-[1180px] items-center justify-between gap-4 px-5 pt-2.5 md:px-8"
+        className="group mx-auto flex max-w-[1180px] items-center justify-between gap-3 px-4 pt-2 md:px-8 md:pt-2.5"
       >
-        <span className="min-w-0 truncate text-[15px] text-silver">
-          {/* Shorter on a phone, so it is never cut off next to the button */}
-          <span className="num text-[16px] font-medium text-ink">{PRICE}</span> · opens <span className="max-[479px]:hidden">right </span>after payment
+        <span className="min-w-0 leading-tight">
+          <span className="block truncate text-[14px] text-ink">{summary}</span>
+          <span className="num block text-[13px] text-silver">{PRICE}/yr · cancel anytime</span>
         </span>
-        <span className="btn-primary btn-danger min-h-[48px]! w-auto! shrink-0 px-7! group-hover:bg-[#d91a33] group-active:translate-y-px">Unlock</span>
+        <span className="btn-primary btn-danger min-h-[46px]! w-auto! shrink-0 px-5! text-[15px]! group-hover:bg-[#d91a33] group-active:translate-y-px md:px-7!">{cta}</span>
       </a>
     </div>
   );

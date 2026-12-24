@@ -87,12 +87,37 @@ function flush() {
   } catch {}
 }
 
+/** The funnel steps compared between the arms of the running A/B test (lib/flags.ts → conv_copy_v1). */
+const AB_EVENTS = new Set(['results_viewed', 'paywall_viewed', 'unlock_cta_clicked', 'checkout_started', 'checkout_completed', 'pay_retry_new_card', 'checkout_3ds_incomplete']);
+const AB_KEY = 'mirror_ab_conv_copy_v1';
+let abVariant: string | null = null;
+
+/** The visitor's arm, as the server bucketed it. Every AB_EVENTS event after this carries it as `ab_variant`. */
+export function setAbVariant(v: 'control' | 'curiosity') {
+  abVariant = v;
+  try {
+    sessionStorage.setItem(AB_KEY, v);
+  } catch {}
+}
+function currentAbVariant(): string | null {
+  if (abVariant) return abVariant;
+  try {
+    return sessionStorage.getItem(AB_KEY);
+  } catch {
+    return null;
+  }
+}
+
 /** Records one event. `path` is only for events about a page that was just left. */
 export function trackBehavior(eventName: string, metadata: Record<string, unknown> = {}, path?: string) {
   try {
     if (typeof window === 'undefined') return;
     const at = path ?? location.pathname;
     if (isAdminPath(at)) return;
+    if (AB_EVENTS.has(eventName) && metadata.ab_variant === undefined) {
+      const v = currentAbVariant();
+      if (v) metadata = { ...metadata, ab_variant: v };
+    }
     queue.push({
       ...attribution(),
       event_name: eventName,

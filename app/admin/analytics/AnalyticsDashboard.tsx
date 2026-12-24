@@ -76,6 +76,7 @@ export function AnalyticsDashboard({ linkKey }: { /** Opened with ?key=: traded 
         <div className={`transition-opacity ${loading ? 'opacity-60' : ''}`} aria-busy={loading}>
           <Kpis o={data.overview} />
           <Funnel steps={data.funnel} />
+          {data.experiments.map((e) => <Experiment key={e.name} name={e.name} arms={e.variants} />)}
           <Breakdown
             title="Ad creatives"
             note="By utm_content. Percentages are shares of that creative’s sessions."
@@ -203,6 +204,36 @@ function Breakdown({ title, note, head, empty, rows }: { title: string; note: st
       ) : (
         <Empty>{empty}</Empty>
       )}
+    </Section>
+  );
+}
+
+/** One A/B test: each arm's funnel from results view to purchase, with rates of results views, and the best rate per column marked. */
+function Experiment({ name, arms }: { name: string; arms: Summary['experiments'][number]['variants'] }) {
+  const best = (k: 'unlock_rate' | 'checkout_rate' | 'purchase_rate' | 'unlock_to_checkout') => {
+    const max = Math.max(...arms.map((a) => a[k]));
+    return (v: number) => (max > 0 && v === max && arms.filter((a) => a[k] === max).length === 1 ? 'text-ink' : '');
+  };
+  const cols = { unlock: best('unlock_rate'), checkout: best('checkout_rate'), purchase: best('purchase_rate'), u2c: best('unlock_to_checkout') };
+  return (
+    <Section title={`A/B test · ${name}`} note="Sessions by the arm their funnel events carry. Rates are shares of that arm’s results views; Unlock → checkout is checkouts per unlock click. Small samples swing a lot: wait for a few hundred results views per arm before calling it.">
+      <div className="overflow-x-auto">
+        <table className="w-full">
+          <thead><tr><th className={th}>Arm</th><th className={th}>Results viewed</th><th className={th}>Unlock clicks</th><th className={th}>Checkouts</th><th className={th}>Purchases</th><th className={th}>Unlock → checkout</th></tr></thead>
+          <tbody>
+            {arms.map((a) => (
+              <tr key={a.variant}>
+                <th scope="row" className={`${rowHead} capitalize`}>{a.variant}</th>
+                <td className={td}>{int(a.results)}</td>
+                <td className={`${td} ${cols.unlock(a.unlock_rate)}`}>{int(a.unlocks)} <span className="inline-block w-[52px] text-mute">{a.unlock_rate}%</span></td>
+                <td className={`${td} ${cols.checkout(a.checkout_rate)}`}>{int(a.checkouts)} <span className="inline-block w-[52px] text-mute">{a.checkout_rate}%</span></td>
+                <td className={`${td} ${cols.purchase(a.purchase_rate)}`}>{int(a.purchases)} <span className="inline-block w-[52px] text-mute">{a.purchase_rate}%</span></td>
+                <td className={`${td} ${cols.u2c(a.unlock_to_checkout)}`}>{pct(a.unlock_to_checkout)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </Section>
   );
 }

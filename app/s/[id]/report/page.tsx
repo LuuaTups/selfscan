@@ -23,11 +23,12 @@ import { Unlocking } from './Unlocking';
 import { DiscoveredMedia } from './DiscoveredMedia';
 import { fixFor } from '@/lib/fixes';
 import { caseNumber } from '@/lib/view';
+import { getFlags } from '@/lib/flags';
 
 export default async function Report({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { id } = await params;
   const sp = await searchParams;
-  let { scan, user } = await loadScan(id);
+  let { scan, user, visitorId } = await loadScan(id);
   if (!user) redirect(`/s/${id}/results`);
 
   // Right after paying (or back from a 3-D Secure page): make sure the purchase is granted.
@@ -104,7 +105,7 @@ export default async function Report({ params, searchParams }: { params: Promise
       <TrackView screen="report" scanId={id} props={{ level: ent.level, isNew }} />
       {/* Back from a 3-D Secure page, or granted after the checkout stopped waiting. Otherwise the checkout has reported it. */}
       {isNew && paidCents !== null && (
-        <TrackBehavior event="checkout_completed" once={`paid_${sp.purchase}`} metadata={{ scanId: id, amount_cents: paidCents, purchase_id: sp.purchase }} />
+        <TrackBehavior event="checkout_completed" once={`paid_${sp.purchase}`} metadata={{ scanId: id, amount_cents: paidCents, purchase_id: sp.purchase, ab_variant: getFlags(visitorId, sp.ff).conv_copy_v1 }} />
       )}
 
       <div className="flex min-h-9 items-center justify-between gap-3 pt-4 text-[13px] md:pt-7 print:hidden">

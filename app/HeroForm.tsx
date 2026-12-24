@@ -121,7 +121,7 @@ export function HeroForm({
     <form ref={form} onSubmit={submit} method="post" action="/api/scans" className="w-full min-w-0 max-w-[660px]" noValidate>
       {Object.entries({ ...carry, hook, ref: refCode, intent, intentParam }).map(([k, v]) => (v ? <input key={k} type="hidden" name={k} value={v} /> : null))}
       <div
-        className={`email-bar grid gap-2.5 sm:flex sm:items-center sm:gap-1.5 sm:rounded-[5px] sm:border sm:p-1.5 ${error ? 'sm:border-danger-ink/60' : 'sm:border-line-strong'}`}
+        className={`email-bar grid gap-2 sm:flex sm:items-center sm:gap-1.5 sm:rounded-[5px] sm:border sm:p-1.5 ${error ? 'sm:border-danger-ink/60' : 'sm:border-line-strong'}`}
       >
         <label htmlFor="email" className="sr-only">Your email address</label>
         <input
@@ -153,7 +153,7 @@ export function HeroForm({
         </button>
       </div>
       {error && <p id="email-error" className="mt-2.5 text-sm text-danger-ink" role="alert">{error}</p>}
-      <p className="mt-3.5 text-[14px] text-silver">Free 30s scan · No card · No password</p>
+      <p className="mt-3 text-[14px] text-silver sm:mt-3.5">Free 30s scan · No card · No password</p>
       <p className="mt-1 text-pretty text-[13px] leading-snug text-mute">Public sources only · We never access your accounts · Drealm OÜ</p>
     </form>
   );

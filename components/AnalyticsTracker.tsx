@@ -2,7 +2,7 @@
 
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef } from 'react';
-import { isAdminPath, trackBehavior, trackBehaviorOnce } from '@/lib/analytics-client';
+import { isAdminPath, setAbVariant, trackBehavior, trackBehaviorOnce } from '@/lib/analytics-client';
 
 const MILESTONES = [25, 50, 75, 100];
 type Visit = { path: string; start: number; max: number; sent: number; exited: boolean };
@@ -87,5 +87,11 @@ export function TrackBehavior({ event, metadata, once }: { event: string; metada
     if (once) trackBehaviorOnce(once, event, metadata);
     else trackBehavior(event, metadata);
   }, [event, metadata, once]);
+  return null;
+}
+
+/** Tags this page's funnel events with the visitor's A/B arm (lib/flags.ts → conv_copy_v1). Set before any child effect reports. */
+export function AbVariant({ value }: { value: 'control' | 'curiosity' }) {
+  if (typeof window !== 'undefined') setAbVariant(value);
   return null;
 }

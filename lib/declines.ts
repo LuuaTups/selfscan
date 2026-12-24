@@ -5,7 +5,18 @@ export type PaymentFailure = {
   code: string | null;
   /** The card or bank said no, so another payment method is worth offering. */
   offerOther: boolean;
+  /** This card won't go through as typed (declined, no funds, expired, wrong number…): a clean, empty card form is the way forward. */
+  newCard: boolean;
 };
+
+/** Failures where typing a different card is the fix. Temporary bank problems and wrong CVC/ZIP are left out: those are fixed in place. */
+const NEW_CARD = new Set([
+  'card_declined', 'generic_decline', 'do_not_honor', 'insufficient_funds', 'expired_card', 'incorrect_number', 'invalid_number',
+  'card_not_supported', 'currency_not_supported', 'card_velocity_exceeded', 'withdrawal_count_limit_exceeded', 'lost_card', 'stolen_card',
+  'pickup_card', 'restricted_card', 'transaction_not_allowed', 'not_permitted', 'invalid_account', 'new_account_information_available',
+  'security_violation', 'service_not_allowed', 'stop_payment_order', 'revocation_of_authorization', 'revocation_of_all_authorizations',
+  'no_action_taken', 'fraudulent', 'merchant_blacklist', 'payment_intent_authentication_failure', 'authentication_required',
+]);
 
 const ADVICE: Record<string, string> = {
   insufficient_funds: 'This card doesn’t have enough funds right now. Try another card.',
@@ -37,6 +48,7 @@ export function paymentFailure(e: unknown): PaymentFailure {
   const code = str(decline_code) ?? str(rawCode);
   const advice = ADVICE[str(decline_code) ?? ''] ?? ADVICE[str(rawCode) ?? ''];
   // Every unlisted bank reason (do_not_honor, generic_decline, lost_card …) reads the same on purpose.
-  if (advice || type === 'card_error') return { message: advice ?? DECLINED, code, offerOther: type !== 'validation_error' };
-  return { message: str(message) ?? 'The payment didn’t go through. Try again.', code, offerOther: false };
+  const newCard = type === 'card_error' ? !['incorrect_cvc', 'invalid_cvc', 'incorrect_zip', 'processing_error'].includes(code ?? '') : NEW_CARD.has(code ?? '');
+  if (advice || type === 'card_error') return { message: advice ?? DECLINED, code, offerOther: type !== 'validation_error', newCard };
+  return { message: str(message) ?? 'The payment didn’t go through. Try again.', code, offerOther: false, newCard };
 }

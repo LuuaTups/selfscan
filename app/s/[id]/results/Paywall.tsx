@@ -90,6 +90,8 @@ export type PaywallProps = {
   deepReadOffer: boolean;
   /** Where to write when the payment form won't load (lib/config → SUPPORT_EMAIL, read on the server). */
   supportEmail?: string;
+  /** This visitor's arm of the conv_copy_v1 test (lib/flags.ts), sent with the funnel events. */
+  abVariant: 'control' | 'curiosity';
 };
 
 const s1 = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -420,7 +422,9 @@ function InlineCheckout(
       mode: 'subscription',
       amount: dueToday(p.intro),
       currency: YEARLY.currency,
-      allowedPaymentMethodTypes: ['card'], // same as the subscription (lib/checkout.ts). Apple Pay and Google Pay are cards; Link is not offered.
+      // Same as the subscription (lib/checkout.ts → checkoutMethodTypes). Apple Pay and Google Pay are cards. Link only shows as an
+      // express button (most phones here have no Apple Pay or Google Pay); if the account doesn't offer it, cards work the same.
+      allowedPaymentMethodTypes: ['card', 'link'],
       appearance: APPEARANCE,
       fonts: STRIPE_FONTS,
     }),
@@ -530,6 +534,7 @@ function InlineCheckout(
                 email={p.email ?? ''}
                 deepReadOffer={p.deepReadOffer}
                 intro={p.intro}
+                abVariant={p.abVariant}
                 onOfferGone={p.onOfferGone}
                 onOpened={p.onOpened}
                 onWallet={setWallet}
@@ -612,6 +617,7 @@ function Checkout(p: {
   deepReadOffer: boolean;
   /** The first-year offer is applied: this checkout charges its price. */
   intro: boolean;
+  abVariant: 'control' | 'curiosity';
   onOfferGone: () => void;
   /** They started to pay. */
   onOpened: () => void;
@@ -627,12 +633,15 @@ function Checkout(p: {
   const elements = useElements();
   const [busy, setBusy] = useState(false);
   const [paid, setPaid] = useState(false);
-  const [error, setError] = useState<{ message: string; offer?: 'card' | 'wallet' } | null>(null);
-  // null = still loading. native = Apple Pay or Google Pay.
-  const [wallets, setWallets] = useState<{ native: boolean } | null>(null);
+  /** `newCard`: this card won't go through, so the "Try a different card" button is shown. */
+  const [error, setError] = useState<{ message: string; offer?: 'card' | 'wallet'; newCard?: boolean } | null>(null);
+  /** Bumped by "Try a different card": remounts the card fields empty, so the declined card is gone. */
+  const [cardKey, setCardKey] = useState(0);
+  // null = still loading. native = Apple Pay or Google Pay. link = Stripe Link's button (a saved card, works in in-app browsers too).
+  const [wallets, setWallets] = useState<{ native: boolean; link: boolean } | null>(null);
   const [email, setEmail] = useState(p.email);
   const due = dueToday(p.intro);
-  const bought = { scanId: p.scanId, plan: 'basic_year', plan_code: planCode('basic_year', due), amount_cents: due };
+  const bought = { scanId: p.scanId, plan: 'basic_year', plan_code: planCode('basic_year', due), amount_cents: due, ab_variant: p.abVariant };
   /** We already know their address: one line instead of a field, until they ask to change it. */
   const [editEmail, setEditEmail] = useState(!isEmail(p.email));
   /** Holds the card fields' space until Stripe has drawn them, so nothing below jumps. */
@@ -653,7 +662,9 @@ function Checkout(p: {
 
   // The card form is there from the start: the main button never waits for the wallet check, and a wallet that turns out
   // to be available slots in above it. Until then nothing about wallets is shown.
-  const hasExpress = wallets?.native ?? false;
+  const hasExpress = !!(wallets?.native || wallets?.link);
+  /** Apple Pay or Google Pay is here: those buttons lead. Without them the card form leads and Link is the alternative below it. */
+  const nativeFirst = !!wallets?.native;
 
   const express = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
@@ -667,9 +678,25 @@ function Checkout(p: {
     setPaying(sheet || busy || paid);
     return () => setPaying(false);
   }, [sheet, busy, paid]);
+  // The error sits right above the pay button, where the thumb is: bring both into view together.
   useEffect(() => {
-    if (error) errorBox.current?.scrollIntoView({ block: 'nearest' });
+    if (!error) return;
+    const t = setTimeout(() => errorBox.current?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 50);
+    return () => clearTimeout(t);
   }, [error]);
+
+  /** A clean card form after a decline: the declined card's details are cleared and the next tap pays with what they type now. */
+  function tryNewCard() {
+    track('pay_retry_new_card', { code: lastCode.current, app }, p.scanId);
+    trackBehavior('pay_retry_new_card', { scanId: p.scanId, code: lastCode.current, ab_variant: p.abVariant });
+    setError(null);
+    setCardReady(false);
+    setCardKey((k) => k + 1);
+    cardTouched.current = false;
+    requestAnimationFrame(() => card.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  }
+  /** The decline code of the last failure, for the retry event. */
+  const lastCode = useRef<string | null>(null);
 
   /** First tap into the card fields: the same funnel step as when the form had to be opened. */
   const cardTouched = useRef(false);
@@ -682,11 +709,12 @@ function Checkout(p: {
     setTimeout(() => revealPay(fields.current, payButton.current), 350);
   }
 
-  /** False (and the box is brought into view) until they have ticked it. */
-  function waiverGiven(): boolean {
+  /** False (and the box is brought into view and highlighted, with a prompt next to it) until they have ticked it. */
+  function waiverGiven(via: 'card' | 'wallet' = 'card'): boolean {
     if (waived) return true;
     setAskWaiver(true);
-    waiver.current?.scrollIntoView({ block: 'center' });
+    track('waiver_prompt', { via, app }, p.scanId);
+    waiver.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     waiver.current?.focus({ preventScroll: true });
     return false;
   }
@@ -772,7 +800,7 @@ function Checkout(p: {
       if (data.amount !== due) throw new Error('The price changed. Refresh the page and try again.');
       purchaseId = data.purchaseId;
 
-      const { error: confirmError } = await stripe.confirmPayment({
+      const { error: confirmError, paymentIntent } = await stripe.confirmPayment({
         elements,
         clientSecret: data.clientSecret,
         confirmParams: {
@@ -782,11 +810,22 @@ function Checkout(p: {
         redirect: 'if_required',
       });
       if (confirmError) throw confirmError;
+      // No error isn't the same as paid: a bank check that was closed, or a payment that still needs something, comes back here.
+      if (paymentIntent && !['succeeded', 'processing'].includes(paymentIntent.status)) {
+        if (paymentIntent.status === 'requires_action') {
+          track('checkout_3ds_incomplete', { method: wallet ? 'wallet' : 'card', app }, p.scanId);
+          trackBehavior('checkout_3ds_incomplete', { ...bought, method: wallet ? 'wallet' : 'card' });
+          throw Object.assign(new Error('Your bank requires a verification step that wasn’t completed. Tap Pay again or try a different card.'), { code: 'requires_action', newCard: true });
+        }
+        throw Object.assign(new Error('Payment wasn’t completed. Please check your card or try a different card.'), { code: paymentIntent.status, newCard: true });
+      }
     } catch (e) {
       // Nothing was charged. Both forms stay mounted, so everything they typed is still there: fix the CVC, tap again.
-      // The next tap gets a fresh payment from the server, which first retires this one (api/checkout/intent).
+      // The next tap reuses this same payment when it still can (api/checkout/intent), so a retry never adds a second subscription.
       const f = paymentFailure(e);
-      setError({ message: f.message, offer: wallet ? 'card' : f.offerOther && wallets?.native ? 'wallet' : undefined });
+      const newCard = !wallet && (f.newCard || (e as { newCard?: boolean })?.newCard === true);
+      lastCode.current = f.code;
+      setError({ message: f.message, newCard, offer: wallet ? 'card' : f.offerOther && hasExpress ? 'wallet' : undefined });
       track('checkout_error', { message: f.message.slice(0, 120), code: f.code, method: wallet ? 'wallet' : 'card', app }, p.scanId);
       running.current = false;
       setBusy(false);
@@ -816,18 +855,22 @@ function Checkout(p: {
       </div>
     );
 
+  const waiverBox = (
+    <Waiver
+      ref={waiver}
+      checked={waived}
+      missing={askWaiver && !waived}
+      onChange={(on) => {
+        setWaived(on);
+        if (on) setAskWaiver(false);
+        track('consent_tick', { kind: 'withdrawal', on }, p.scanId);
+      }}
+    />
+  );
+
   return (
     <div>
       <OrderSummary deepRead={withDeepRead} intro={p.intro} />
-      <Waiver
-        ref={waiver}
-        checked={waived}
-        missing={askWaiver && !waived}
-        onChange={(on) => {
-          setWaived(on);
-          track('consent_tick', { kind: 'withdrawal', on }, p.scanId);
-        }}
-      />
 
       {p.deepReadOffer && (
         <label className="sheet-row flex min-h-12 cursor-pointer items-start gap-3.5 text-[15px] leading-snug">
@@ -852,7 +895,13 @@ function Checkout(p: {
         <IconLock size={14} className="shrink-0" /> Secure payment by Stripe · Your report opens right after payment
       </p>
 
-      <div ref={express} className="mt-4 scroll-mt-20">
+      {/* Apple Pay or Google Pay: those buttons come first, with the box right above them (it applies to every way to pay).
+          Otherwise the card form comes first, the box sits right above its pay button, and Link follows below as the alternative.
+          Reordered with CSS only, so no Stripe field is ever remounted. */}
+      <div className="flex flex-col">
+      {nativeFirst && <div className="order-1 mt-4">{waiverBox}</div>}
+
+      <div ref={express} className={`scroll-mt-20 ${nativeFirst ? 'order-2 mt-4' : 'order-6'}`}>
         <ExpressCheckoutElement
           options={{
             buttonHeight: 52,
@@ -862,26 +911,27 @@ function Checkout(p: {
             emailRequired: true,
             billingAddressRequired: false,
             business: { name: BRAND }, // the account's public name is another product's
-            paymentMethods: { link: 'never', amazonPay: 'never', paypal: 'never', klarna: 'never' },
+            // Link: a saved card in one tap, also inside Facebook's and Instagram's browsers where Apple Pay and Google Pay don't run.
+            paymentMethods: { link: 'auto', amazonPay: 'never', paypal: 'never', klarna: 'never' },
           }}
           onLoadError={() => {
-            setWallets({ native: false });
+            setWallets({ native: false, link: false });
             p.onWallet('card');
-            track('wallets', { native: false, app, error: true }, p.scanId);
+            track('wallets', { native: false, link: false, app, error: true }, p.scanId);
           }}
           onReady={(e) => {
             const m = e.availablePaymentMethods;
             const native = !!(m?.applePay || m?.googlePay);
-            setWallets({ native });
+            setWallets({ native, link: !!m?.link });
             p.onWallet(m?.applePay ? 'apple' : m?.googlePay ? 'google' : 'card');
-            track('wallets', { native, applePay: !!m?.applePay, googlePay: !!m?.googlePay, app }, p.scanId);
+            track('wallets', { native, applePay: !!m?.applePay, googlePay: !!m?.googlePay, link: !!m?.link, app }, p.scanId);
           }}
           onClick={({ resolve, reject }) => {
             setError(null);
-            if (!waiverGiven()) return reject();
+            if (!waiverGiven('wallet')) return reject();
             setSheet(true);
             p.onOpened();
-            trackBehavior('unlock_cta_clicked', { scanId: p.scanId, surface: 'wallet_button' });
+            trackBehavior('unlock_cta_clicked', { scanId: p.scanId, surface: 'wallet_button', ab_variant: p.abVariant });
             resolve({ applePay: applePayYearly(p.terms, p.intro) });
           }}
           onCancel={() => setSheet(false)}
@@ -894,34 +944,17 @@ function Checkout(p: {
       </div>
 
       {/* A wallet button is a pay button too, so it carries its own one-line price. The full terms are under the main button. */}
-      {hasExpress && <p className="mt-2.5 text-[13px] leading-snug text-silver">{p.intro ? INTRO_PRICE_LINE : PRICE_LINE}{withDeepRead && `. ${DEEP_READ_TERMS}`}</p>}
-
-      {error && (
-        <div ref={errorBox} className="my-4 scroll-my-24 border-l border-warn-ink py-0.5 pl-4 text-[15px] leading-snug text-warn-ink" role="alert">
-          <p>{error.message}</p>
-          {error.offer && (
-            <button
-              onClick={() => {
-                track('pay_other_method', { to: error.offer }, p.scanId);
-                (error.offer === 'wallet' ? express : card).current?.scrollIntoView({ block: 'start' });
-              }}
-              className="mt-1 h-11 font-medium text-ink underline underline-offset-2"
-            >
-              {error.offer === 'wallet' ? 'Use Apple Pay or Google Pay instead' : 'Pay with a card instead'}
-            </button>
-          )}
-        </div>
-      )}
+      {hasExpress && <p className={`mt-2.5 text-[13px] leading-snug text-silver ${nativeFirst ? 'order-3' : 'order-7'}`}>{p.intro ? INTRO_PRICE_LINE : PRICE_LINE}{withDeepRead && `. ${DEEP_READ_TERMS}`}</p>}
 
       {hasExpress && (
-        <div className="my-5 flex items-center gap-3 text-[13px] text-mute" role="separator" aria-label="or pay with card">
+        <div className={`my-5 flex items-center gap-3 text-[13px] text-mute ${nativeFirst ? 'order-4' : 'order-5'}`} role="separator" aria-label={nativeFirst ? 'or pay with card' : 'or pay with Link'}>
           <span className="h-px flex-1 bg-line" />
-          or pay with card
+          {nativeFirst ? 'or pay with card' : 'or pay with Link'}
           <span className="h-px flex-1 bg-line" />
         </div>
       )}
 
-        <div ref={card} className="scroll-mt-20">
+        <div ref={card} className={`scroll-mt-20 ${nativeFirst ? 'order-5' : 'order-1 mt-4'}`}>
           {app && wallets?.native === false && (
             <p className="mb-3 text-[13px] leading-snug text-mute">Apple Pay and Google Pay don&apos;t work inside {app}&apos;s browser — card payment works the same.</p>
           )}
@@ -951,9 +984,11 @@ function Checkout(p: {
             </p>
           )}
           <div ref={fields} className={cardReady ? undefined : 'min-h-[240px]'}>
-          {/* Email is ours, and a billing address is only asked for when the payment can't work without it. Wallets have their own buttons above.
-              Stripe's own renewal sentence for cards is off: it would sit above the button, and <Terms> below says it in full. */}
+          {/* Email is ours, and a billing address is only asked for when the payment can't work without it. Wallets and Link have their own buttons above.
+              Stripe's own renewal sentence for cards is off: it would sit above the button, and <Terms> below says it in full.
+              Keyed by cardKey: "Try a different card" mounts a fresh, empty one. */}
           <PaymentElement
+            key={cardKey}
             options={{ layout: 'tabs', terms: { card: 'never' }, wallets: { applePay: 'never', googlePay: 'never', link: 'never' }, defaultValues: { billingDetails: { email: p.email } }, fields: { billingDetails: { email: 'never', address: 'if_required' } } }}
             onFocus={onCardFocus}
             onReady={() => {
@@ -963,12 +998,39 @@ function Checkout(p: {
             onLoadError={(e) => p.onLoadFailed(e.error?.message)}
           />
           </div>
+
+          {/* What went wrong, right above the pay button where the eye and thumb are, with the way out next to it. */}
+          {error && (
+            <div ref={errorBox} className="mt-4 scroll-my-24 border-l-2 border-warn-ink bg-warn/10 py-3 pl-4 pr-3 text-[15px] leading-snug text-warn-ink" role="alert">
+              <p>{error.message}</p>
+              {error.newCard && (
+                <button type="button" onClick={tryNewCard} className="btn-ghost mt-3 min-h-12! text-[15px]! font-medium text-ink!">
+                  Try a different card
+                </button>
+              )}
+              {error.offer && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    track('pay_other_method', { to: error.offer }, p.scanId);
+                    (error.offer === 'wallet' ? express : card).current?.scrollIntoView({ block: 'start' });
+                  }}
+                  className="mt-1 h-11 font-medium text-ink underline underline-offset-2"
+                >
+                  {error.offer === 'wallet' ? (wallets?.native ? 'Use Apple Pay, Google Pay or Link instead' : 'Use Link instead') : 'Pay with a card instead'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {!nativeFirst && <div className="mt-4">{waiverBox}</div>}
+
           <button
             ref={payButton}
             onClick={() => {
               if (!isEmail(payEmail)) return setError({ message: 'Add your email. It is how you sign back in to your report.' });
-              if (!waiverGiven()) return;
-              trackBehavior('unlock_cta_clicked', { scanId: p.scanId, surface: 'pay_button' });
+              if (!waiverGiven('card')) return;
+              trackBehavior('unlock_cta_clicked', { scanId: p.scanId, surface: 'pay_button', ab_variant: p.abVariant });
               pay();
             }}
             disabled={busy || !stripe}
@@ -979,6 +1041,7 @@ function Checkout(p: {
           <Terms text={p.terms} intro={p.intro} />
           {withDeepRead && <p className="mt-2 text-[13px] leading-relaxed text-mute">{DEEP_READ_TERMS}</p>}
         </div>
+      </div>
       <p className="mt-3 text-[13px] leading-relaxed text-mute">{isEmail(p.name) ? 'Any card or wallet works. Only unlock a report for an email address that is yours.' : 'Any card or wallet works. Only unlock a report about yourself.'}</p>
     </div>
   );
@@ -1013,8 +1076,9 @@ function OrderSummary({ deepRead, intro }: { deepRead: boolean; intro: boolean }
 function Waiver({ ref, checked, missing, onChange }: { ref: React.Ref<HTMLInputElement>; checked: boolean; missing: boolean; onChange: (on: boolean) => void }) {
   const hint = useId();
   return (
-    <div className={`border-b ${missing ? 'border-warn-ink' : 'border-line'}`}>
-      <label className="flex min-h-12 cursor-pointer items-start gap-3.5 py-4 text-[15px] leading-snug text-silver">
+    // The whole box is the tap target. Highlighted, with the prompt right under the tick, when a pay button was tapped without it.
+    <div className={`scroll-my-24 rounded-[3px] border transition-colors ${missing ? 'border-warn-ink bg-warn/10 ring-2 ring-warn-ink/40' : checked ? 'border-line-strong bg-surface-2/40' : 'border-line-strong'}`}>
+      <label className="flex min-h-14 cursor-pointer items-start gap-3.5 px-3.5 py-3.5 text-[15px] leading-snug text-ink">
         <input
           ref={ref}
           type="checkbox"
@@ -1023,13 +1087,16 @@ function Waiver({ ref, checked, missing, onChange }: { ref: React.Ref<HTMLInputE
           onChange={(e) => onChange(e.target.checked)}
           aria-invalid={missing}
           aria-describedby={missing ? hint : undefined}
-          className="mt-px h-5 w-5 shrink-0 accent-ink"
+          className="mt-px h-6 w-6 shrink-0 cursor-pointer accent-ink"
         />
-        <span className="min-w-0">{WITHDRAWAL_WAIVER}</span>
+        <span className="min-w-0">
+          <span className="mb-1 block text-[12px] uppercase tracking-[0.08em] text-mute">Required to pay</span>
+          {WITHDRAWAL_WAIVER}
+        </span>
       </label>
       {missing && (
-        <p id={hint} role="alert" className="pb-4 pl-[34px] text-[14px] leading-snug text-warn-ink">
-          Tick this box to pay. Nothing has been charged.
+        <p id={hint} role="alert" className="px-3.5 pb-3.5 pl-[52px] text-[14px] font-medium leading-snug text-warn-ink">
+          ↑ Tick this box first, then tap pay again. Nothing has been charged.
         </p>
       )}
     </div>

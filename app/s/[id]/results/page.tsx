@@ -18,7 +18,7 @@ import { paymentsAllowed, getSearchProvider } from '@/lib/search';
 import { statementDescriptor, stripeConfigured } from '@/lib/stripe';
 import { TrackView, MockBadge } from '@/components/ui';
 import { TrackAdEvent } from '@/components/Ads';
-import { TrackBehavior } from '@/components/AnalyticsTracker';
+import { AbVariant, TrackBehavior } from '@/components/AnalyticsTracker';
 import { BlurredMediaPreview } from '@/components/BlurredMediaPreview';
 import { Faq } from '@/components/Faq';
 import { Footer } from '@/components/Footer';
@@ -26,7 +26,7 @@ import { IconAlert } from '@/components/icons';
 import { PaywallController } from './Paywall';
 import { HeroUnlock, StickyUnlock } from './StickyUnlock';
 import { StakeCards } from './StakeCards';
-import { breakdown, hero, riskBadge, stakeCards, stats } from './summary';
+import { breakdown, hero, matchedParts, partsLine, riskBadge, stakeCards, stats, unlockLabel } from './summary';
 import { ExitIntent } from './ExitIntent';
 import { Dossier } from './Dossier';
 import { DeepArchive } from './DeepArchive';
@@ -77,11 +77,16 @@ export default async function Results({ params, searchParams }: { params: Promis
   const caseId = caseNumber(id);
   const badge = riskBadge(score, t);
   const figures = stats(t, Number(sources?.n ?? 0));
-  const top = hero(t, why, focus, !!sources?.leaks);
+  const flags = getFlags(visitorId, sp.ff);
+  // conv_copy_v1: 'curiosity' names this scan's real matched kinds and counts in the headline and the unlock buttons.
+  const variant = flags.conv_copy_v1;
+  const top = hero(t, why, focus, !!sources?.leaks, scan.intent ?? null, variant);
+  const parts = matchedParts(t);
+  const heroCta = unlockLabel(t, variant);
+  const stickySummary = variant === 'curiosity' && parts.length ? partsLine(parts, 2) : total > 0 ? `${total} ${total === 1 ? 'result' : 'results'} matched` : 'Deep Archive & Image Scan';
   // What the address gives away by itself: true whatever the search finds.
   const clues = low && isEmail(scan.name) ? addressClues(scan.name) : [];
 
-  const flags = getFlags(visitorId, sp.ff);
   const expiry = new Date(scan.expires_at ?? expiresAt(scan.created_at)).toISOString();
   const openedOn = new Date(scan.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const canPay = paymentsAllowed() && stripeConfigured();
@@ -90,14 +95,15 @@ export default async function Results({ params, searchParams }: { params: Promis
     <div className="pb-cta">
       {getSearchProvider().isMock && <MockBadge />}
       <TrackView screen="results" scanId={id} props={{ findings: total, directories: t.directories, score, concern: scan.concern ?? 'none', intent: scan.intent ?? 'none' }} />
-      <TrackBehavior event="results_viewed" metadata={{ scanId: id, findings_count: total, breaches_count: t.breaches, directories_count: t.directories, image_count: images.length, score, intent: scan.intent ?? null }} />
+      <AbVariant value={variant} />
+      <TrackBehavior event="results_viewed" metadata={{ scanId: id, findings_count: total, breaches_count: t.breaches, directories_count: t.directories, image_count: images.length, score, intent: scan.intent ?? null, ab_variant: variant }} />
       <TrackAdEvent name="ViewContent" scanId={id} value={YEARLY.amount} currency={YEARLY.currency} />
 
-      <StickyUnlock scanId={id} />
+      <StickyUnlock scanId={id} summary={stickySummary} cta={variant === 'curiosity' && parts.length ? 'Reveal all' : 'Unlock'} />
       <ExitIntent scanId={id} expiresAt={expiry} />
 
       <div>
-        <div className="flex min-h-8 items-center justify-between gap-4 border-b border-line pb-2.5 pt-3 md:pt-8">
+        <div className="flex min-h-8 items-center justify-between gap-4 border-b border-line pb-2 pt-2.5 md:pb-2.5 md:pt-8">
           <p className="num min-w-0 truncate text-[12.5px] text-mute">
             {caseId}<span className="max-sm:hidden"> · opened {openedOn}</span> · <span className="text-silver">{scan.name}</span>
           </p>
@@ -115,30 +121,31 @@ export default async function Results({ params, searchParams }: { params: Promis
           </div>
         )}
 
-        <header className="pt-8 md:pt-14">
-          <div className="grid gap-x-16 gap-y-7 lg:grid-cols-[1.25fr_1fr] lg:items-end">
-            <ScoreFigure score={score} status={<span className={INK[badge.tone === 'danger' ? 'danger' : 'warn']}>{badge.label}.</span>} />
-            {/* Real counts of this scan, before a word of copy */}
-            <ul className="border-b border-line">
+        {/* Phone (390×844): score, the real counts, the headline and the unlock button all on the first screen. */}
+        <header className="pt-4 md:pt-14">
+          <div className="grid gap-x-16 gap-y-4 md:gap-y-7 lg:grid-cols-[1.25fr_1fr] lg:items-end">
+            <ScoreFigure compact score={score} status={<span className={INK[badge.tone === 'danger' ? 'danger' : 'warn']}>{badge.label}.</span>} />
+            {/* Real counts of this scan, before a word of copy: two columns on a phone, a ledger from tablet up */}
+            <ul className="grid grid-cols-2 gap-x-5 sm:block sm:border-b sm:border-line">
               {figures.map((x) => (
-                <li key={x.label} className="ledger-row">
-                  <span className="text-[16px] leading-snug text-silver first-letter:uppercase sm:text-[17px]">{x.label}</span>
-                  <span className={`numeral text-[34px] sm:text-[42px] ${INK[x.tone]}`}>{x.n}{x.plus && '+'}</span>
+                <li key={x.label} className="flex flex-col-reverse justify-end border-t border-line pb-1.5 pt-2 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4 sm:pb-[10px] sm:pt-[11px]">
+                  <span className="mt-1 text-[13px] leading-snug text-silver first-letter:uppercase sm:mt-0 sm:text-[17px]">{x.label}</span>
+                  <span className={`numeral text-[30px] sm:text-[42px] ${INK[x.tone]}`}>{x.n}{x.plus && '+'}</span>
                 </li>
               ))}
             </ul>
           </div>
-          <ScoreSimulator plan={plan} wide className="mt-7 border-y border-line py-7 md:mt-10 md:py-8" />
-          <div className="mt-8 grid gap-x-16 gap-y-6 md:mt-12 lg:grid-cols-[1.25fr_1fr] lg:items-end">
+          <div className="mt-5 grid gap-x-16 gap-y-4 md:mt-12 md:gap-y-6 lg:grid-cols-[1.25fr_1fr] lg:items-end">
             <div>
-              <h1 className="display text-[40px] sm:text-[54px] lg:text-[64px]">{top.title}</h1>
-              <p className="mt-4 max-w-[54ch] text-[16px] leading-[1.5] text-mute sm:text-[17px]">{top.line}</p>
+              <h1 className="display text-[29px] leading-[1.08] sm:text-[54px] lg:text-[64px]">{top.title}</h1>
+              <p className="mt-2.5 max-w-[54ch] text-[15px] leading-[1.45] text-mute max-md:line-clamp-3 sm:text-[17px] md:mt-4">{top.line}</p>
             </div>
             <div>
-              <HeroUnlock scanId={id} label="Unlock full report" />
+              <HeroUnlock scanId={id} label={heroCta} />
               <p className="mt-1.5 text-[13px] leading-snug text-mute">{breakdown(t)}</p>
             </div>
           </div>
+          <ScoreSimulator plan={plan} wide className="mt-8 border-y border-line py-7 md:mt-12 md:py-8" />
         </header>
       </div>
 
@@ -221,7 +228,8 @@ export default async function Results({ params, searchParams }: { params: Promis
         <PaywallController
           scanId={id}
           name={scan.name}
-          headline={focus ? FOCUS[focus].paywall : concern ? concern.paywall : PAYWALL_HEADLINES[flags.paywallHeadline]}
+          headline={variant === 'curiosity' && parts.length ? `Reveal ${partsLine(parts)}` : focus ? FOCUS[focus].paywall : concern ? concern.paywall : PAYWALL_HEADLINES[flags.paywallHeadline]}
+          abVariant={variant}
           total={total}
           breaches={t.breaches}
           images={images.length}

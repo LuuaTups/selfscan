@@ -36,19 +36,19 @@ function Count({ score, className }: { score: number; className: string }) {
 }
 
 /** The results hero: the score as the largest thing on the page, over a hairline scale. Printed as is: no count-up that could be caught at 0. */
-export function ScoreFigure({ score, status }: { score: number; status: React.ReactNode }) {
+export function ScoreFigure({ score, status, compact = false }: { score: number; status: React.ReactNode; /** smaller on a phone, so the counts, headline and unlock button fit the first screen */ compact?: boolean }) {
   const t = tone(score);
   return (
     <div>
       <p className="flex items-end gap-3 lg:gap-5">
-        <span className="numeral text-[164px] sm:text-[220px] lg:text-[288px]" style={{ color: t.text === TONE.high.text ? t.arc : t.text }}>{score}</span>
-        <span className="font-display text-[34px] leading-none text-mute sm:text-[42px] lg:text-[52px]">/100</span>
+        <span className={`numeral ${compact ? 'text-[104px]' : 'text-[164px]'} sm:text-[220px] lg:text-[288px]`} style={{ color: t.text === TONE.high.text ? t.arc : t.text }}>{score}</span>
+        <span className={`font-display ${compact ? 'text-[28px]' : 'text-[34px]'} leading-none text-mute sm:text-[42px] lg:text-[52px]`}>/100</span>
       </p>
-      <span className="relative mt-6 block h-px w-full bg-line-strong lg:mt-9" aria-hidden>
+      <span className={`relative ${compact ? 'mt-3 sm:mt-6' : 'mt-6'} block h-px w-full bg-line-strong lg:mt-9`} aria-hidden>
         <span className="absolute left-0 top-0 h-px" style={{ width: `${score}%`, background: t.arc }} />
         <span className="absolute -top-[5px] h-[11px] w-px" style={{ left: `${Math.min(99.5, score)}%`, background: t.arc }} />
       </span>
-      <p className="mt-3 text-[15px] leading-snug text-mute">Exposure score. {status}</p>
+      <p className={`${compact ? 'mt-2 text-[14px] sm:mt-3 sm:text-[15px]' : 'mt-3 text-[15px]'} leading-snug text-mute`}>Exposure score. {status}</p>
     </div>
   );
 }

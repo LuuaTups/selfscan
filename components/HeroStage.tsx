@@ -10,13 +10,14 @@ export function HeroStage({ title, sub, form, children }: { title: string; sub: 
   preload('/grain.png', { as: 'image', fetchPriority: 'high' });
   const long = title.length > 56;
   return (
-    <section className="relative isolate pb-14 pt-10 sm:pt-16 md:pb-20 lg:pt-20">
+    // Phone (390×844): headline, line, email field and button all sit high on the first screen.
+    <section className="relative isolate pb-14 pt-6 sm:pt-16 md:pb-20 lg:pt-20">
       <div className="grain" aria-hidden />
-      <h1 className={`display ${long ? 'display-hero-long max-w-[21ch]' : 'display-hero max-w-[17ch]'}`}>
+      <h1 className={`display ${long ? 'display-hero-long max-w-[21ch] max-sm:text-[37px]' : 'display-hero max-w-[17ch] max-sm:text-[44px]'} max-sm:leading-[1.02]`}>
         <Accent>{title}</Accent>
       </h1>
-      <div className="mt-6 grid gap-x-14 gap-y-7 md:mt-10 lg:mt-14 lg:grid-cols-[1fr_1.45fr]">
-        <p className="max-w-[36ch] text-pretty text-[17px] leading-[1.5] text-silver md:text-[19px]">{sub}</p>
+      <div className="mt-4 grid gap-x-14 gap-y-5 sm:mt-6 sm:gap-y-7 md:mt-10 lg:mt-14 lg:grid-cols-[1fr_1.45fr]">
+        <p className="max-w-[36ch] text-pretty text-[16px] leading-[1.45] text-silver sm:text-[17px] sm:leading-[1.5] md:text-[19px]">{sub}</p>
         {form}
       </div>
       {children}

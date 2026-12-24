@@ -10,7 +10,12 @@ import { IS_PROD } from './config';
 const EXPERIMENTS = {
   headline: { variants: ['default', 'recruiters', 'forgot'], weights: [1, 1, 1] }, // only used when the ad sends no ?hook=
   paywallHeadline: { variants: ['A', 'B', 'C', 'D'], weights: [1, 1, 1, 1] },
+  // Results copy, 50/50: 'curiosity' names this scan's real matched categories and counts in the headline and unlock buttons.
+  // Bucketed from the visitor's `vid` cookie (proxy.ts), so a visitor keeps their arm across visits. Never changes a price or term.
+  conv_copy_v1: { variants: ['control', 'curiosity'], weights: [1, 1] },
 } as const;
+
+export type ConvCopy = Flags['conv_copy_v1'];
 
 type Experiments = typeof EXPERIMENTS;
 export type Flags = { [K in keyof Experiments]: Experiments[K]['variants'][number] };
