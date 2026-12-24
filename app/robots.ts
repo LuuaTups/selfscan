@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { APP_URL } from '@/lib/config';
 
-const PUBLIC = ['/', '/what-does-the-internet-know-about-me', '/check-digital-footprint', '/remove-personal-info-from-google', '/delete-data-brokers', '/privacy', '/terms'];
+const PUBLIC = ['/', '/what-does-the-internet-know-about-me', '/check-digital-footprint', '/remove-personal-info-from-google', '/delete-data-brokers', '/remove-from-spokeo', '/incogni-vs-deleteme', '/privacy', '/terms'];
 const PRIVATE = ['/s/', '/admin', '/api/', '/account', '/r/'];
 
 // Link-preview bots that obey robots.txt (Twitterbot does) must reach /score/<token> and its opengraph-image, or shared links

@@ -147,7 +147,8 @@ export default function Page() {
 
         <Part title="What not to expect">
           <p>Nobody can guarantee that your information will disappear from Google, or from the internet. Not Google, not a removal service, and not us. Google can decline a request; a site owner can ignore you; a broker can list you again next month. What you can do is make yourself much harder to find, one page at a time.</p>
-          <p>It is also worth being realistic about effort. A handful of results is an evening&apos;s work. A long trail of old accounts and broker listings is a project, and it goes much faster when you know where everything is before you start.</p>
+          <p>It is also worth being realistic about effort. A handful of results is an evening&apos;s work. A long trail of old accounts and broker listings is a project, and it goes much faster when you know where everything is before you start. If you are thinking of paying a service to send the broker opt-outs for you, see{' '}
+            <Link href="/incogni-vs-deleteme" className="link">Incogni vs DeleteMe, compared</Link>.</p>
         </Part>
 
         <Part title={`Where ${BRAND} fits in`}>

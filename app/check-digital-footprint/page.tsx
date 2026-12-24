@@ -47,7 +47,7 @@ const STEPS: [string, React.ReactNode][] = [
   ],
   [
     'Look yourself up on people-search sites',
-    <>Search your name on the big people-search sites, such as Spokeo, Whitepages, Radaris and TruePeopleSearch. If you live outside the US you may find nothing, which is good news. If you are listed, note the page address: you need it to opt out.</>,
+    <>Search your name on the big people-search sites, such as Spokeo, Whitepages, Radaris and TruePeopleSearch. If you live outside the US you may find nothing, which is good news. If you are listed, note the page address: you need it to opt out. Here is <Link href="/remove-from-spokeo" className="link">how to remove yourself from Spokeo</Link>.</>,
   ],
   [
     'Check the Wayback Machine yourself',

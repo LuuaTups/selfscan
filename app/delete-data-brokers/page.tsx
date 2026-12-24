@@ -35,7 +35,7 @@ const OPT_OUTS: [string, string, string, React.ReactNode][] = [
     'Spokeo',
     'https://www.spokeo.com/optout',
     'spokeo.com/optout',
-    <>Search your name on Spokeo and open your listing. Each listing has its own URL (ending in /p followed by numbers) and must be opted out individually. Paste the URL at the opt-out page with your email, click OPT OUT, then click the link in the confirmation email. Spokeo says requests should be processed in 24 to 48 hours, and that information may reappear as it receives new records.</>,
+    <>Search your name on Spokeo and open your listing. Each listing has its own URL (ending in /p followed by numbers) and must be opted out individually. Paste the URL at the opt-out page with your email, click OPT OUT, then click the link in the confirmation email. Spokeo says requests should be processed in 24 to 48 hours, and that information may reappear as it receives new records. More detail in the <Link href="/remove-from-spokeo" className="link">step-by-step Spokeo opt-out guide</Link>.</>,
   ],
   [
     'Whitepages',
@@ -172,6 +172,10 @@ export default function Page() {
           <p>An opt-out is rarely the end of it. Data brokers rebuild their files from new public records and data feeds, so a listing you removed can reappear months later.</p>
           <p>One opt-out also rarely covers everything. Many sites keep several listings for the same person, and sister sites keep their own copies unless the opt-out says it covers them, as the PeopleConnect one does for Intelius, TruthFinder, Instant Checkmate and US Search.</p>
           <p>Keep a simple list: the site, the listing URL and the date you opted out. Search yourself again every few months and repeat the opt-outs you need.</p>
+          <p>
+            Paid removal services send these requests for you and repeat them on a schedule. If you are weighing one up, here is{' '}
+            <Link href="/incogni-vs-deleteme" className="link">Incogni vs DeleteMe, compared</Link>, with Optery alongside.
+          </p>
         </Part>
 
         <Part title="Legal routes">
