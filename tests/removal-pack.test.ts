@@ -1,4 +1,4 @@
-// npm test  (node --test with tests/register.mjs: plain Node, no extra dependencies)
+// npm test  (node --test with tests/setup/register.mjs: plain Node, no extra dependencies)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Finding } from '@/lib/search/types';
@@ -129,7 +129,16 @@ test('removal_pack fulfilment is idempotent, also when the confirm call and the 
   const { q, q1 } = await import('@/lib/db');
   const { settlePurchase, settleByPaymentIntent, createRemovalPackPayment } = await import('@/lib/checkout');
   const { getEntitlement } = await import('@/lib/scans');
-  const fake = (globalThis as any).__stripe as { paymentIntents: Map<string, any> };
+  // The recording Stripe stub (tests/stubs/stripe.mjs) answers each call from a handler; PaymentIntents live in a Map here.
+  const fake = { paymentIntents: new Map<string, any>() };
+  const stub = (globalThis as any).__stripe as { handlers: Record<string, (...a: any[]) => any> };
+  stub.handlers['paymentIntents.retrieve'] = async (id: string) => {
+    const pi = fake.paymentIntents.get(id);
+    if (!pi) throw Object.assign(new Error(`No such payment_intent: ${id}`), { code: 'resource_missing' });
+    return { ...pi };
+  };
+  stub.handlers['customers.update'] = async (id: string) => ({ id });
+  stub.handlers['paymentMethods.retrieve'] = async (id: string) => ({ id, billing_details: {} });
 
   await q(`insert into users (id, provider, provider_sub, email, name, stripe_customer_id) values ('u_1','email','u1',$1,'Alex Mercer','cus_1')`, [EMAIL]);
   await q(`insert into scans (id, visitor_id, user_id, name, status) values ('s_1','v_1','u_1',$1,'done')`, [EMAIL]);

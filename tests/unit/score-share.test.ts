@@ -10,7 +10,7 @@ import ScorePage, { generateMetadata } from '@/app/score/[token]/page';
 import OgImage from '@/app/score/[token]/opengraph-image';
 import { insertFinding, insertScan, jsonRequest, q, q1, setCookies } from '../helpers';
 
-const T = { found: 3, sure: 3, possible: 0, directories: 6, images: 2, breaches: 1, passwords: 1, pages: 2, brokers: 1, accounts: 1, threads: 0 };
+const T = { found: 3, sure: 3, possible: 0, directories: 6, images: 2, breaches: 1, passwords: 1, pages: 2, brokers: 1, accounts: 1, openAccounts: 1, threads: 0 };
 
 /** Every string and number an element tree would draw (the OG image is drawn from exactly these). */
 function texts(node: unknown, out: string[] = []): string[] {

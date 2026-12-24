@@ -42,6 +42,7 @@ describe('tally', () => {
       pages: 7,
       brokers: 2,
       accounts: 4, // the social profile, reddit (social), the archive (old_account), the password breach (old_account)
+      openAccounts: 3, // the same without the password breach: only open pages
       threads: 3, // the mention page, the reddit thread, the archived page; never a breach
     });
   });
