@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "stripe:setup": "node --env-file-if-exists=.env.local scripts/stripe-setup.mjs",
     "deploy": "bash scripts/deploy.sh",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning --import ./tests/setup/register.mjs --test --test-force-exit --test-concurrency=4 \"tests/unit/**/*.test.ts\" \"tests/*.test.ts\"",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning --import ./tests/setup/register.mjs --test --test-concurrency=4 \"tests/unit/**/*.test.ts\" \"tests/*.test.ts\"",
     "test:e2e": "node tests/e2e/smoke.mjs"
   },
   "dependencies": {

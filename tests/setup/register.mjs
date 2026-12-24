@@ -7,6 +7,7 @@
 import { mkdtempSync, rmSync, existsSync, statSync, readFileSync } from 'node:fs';
 import { createRequire, registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
+import { after } from 'node:test';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -31,6 +32,12 @@ const dir = mkdtempSync(path.join(tmpdir(), 'pglite-test-'));
 if (!dir.startsWith('/tmp/pglite-test-')) throw new Error(`refusing to use PGlite dir ${dir}`);
 process.env.PGLITE_DIR = dir;
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
+// When a file's tests are done, close its database: PGlite's Postgres keeps a 10 s timer that would hold the process open.
+// (No --test-force-exit: with several files at once it ended the run before late files reported, losing their tests.)
+after(async () => {
+  const db = globalThis.__db;
+  if (db) await (await db.catch(() => null))?.close?.();
+});
 
 // No network: every fetch goes to the handler a test installed (tests/helpers.ts → onFetch), or fails loudly.
 globalThis.__fetchLog = [];

@@ -9,6 +9,8 @@ type Row = Record<string, any>;
 interface Driver {
   query<T extends Row = Row>(sql: string, params?: unknown[]): Promise<{ rows: T[] }>;
   exec(sql: string): Promise<unknown>;
+  /** Frees the connection (tests: PGlite's Postgres keeps a 10 s timer that holds the process open otherwise). */
+  close(): Promise<void>;
 }
 
 const SCHEMA = /* sql */ `
@@ -324,6 +326,7 @@ async function makeDriver(): Promise<Driver> {
     return {
       query: (sql, params) => pool.query(sql, params as any[]) as any,
       exec: (sql) => pool.query(sql),
+      close: () => pool.end(),
     };
   }
   const { PGlite } = await import('@electric-sql/pglite');
@@ -332,6 +335,7 @@ async function makeDriver(): Promise<Driver> {
   return {
     query: (sql, params) => pg.query(sql, params as any[]) as any,
     exec: (sql) => pg.exec(sql),
+    close: () => pg.close(),
   };
 }
 
