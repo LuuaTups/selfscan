@@ -1,8 +1,10 @@
 import { handleVariants, type HandleVariants } from '../handles';
 import { photoUrl } from '../photos';
 import { isEmail, parseEmail, personName, type EmailTarget } from '../target';
-import { directLookups } from './direct';
+import { directJobs, type DirectHit } from './direct';
 import { freeBackends } from './free';
+import { commonNameHandle, nameSideBySide, sensitivePage, spelledName } from './namesakes';
+export { commonNameHandle } from './namesakes';
 import { BREACH_SOURCE, breachFindings, directoryCoverage, gravatarFinding } from './signals';
 import type { Backend, Candidate, Category, Confidence, Finding, SearchProvider, SearchQuery, SourceEvent, SourceInfo, WebResponse, WebResult } from './types';
 
@@ -245,29 +247,62 @@ function decoded(url: string) {
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const hasWord = (text: string, word: string) => new RegExp(`(?<![a-z0-9])${escapeRe(word)}(?![a-z0-9])`).test(text);
 
+/** What ties a result to the target: their address, their username, their own domain, or only a name (the riskiest). */
+type Tie = 'email' | 'handle' | 'domain' | 'user' | 'name';
+type Match = { confidence: Confidence; tie: Tie };
+
 /**
- * Whether a result is about the target, and how surely.
+ * Whether a result is about the target, how surely, and on what.
  *   Name: both first and last name are mentioned ('likely').
- *   Email: the address itself or a distinctive username ('sure'); both parts of the name it spells out, the person's
- *   word together with their own domain, or a plain username used as one ("/jonathan", "@jonathan") ('likely').
+ *   Email: the address itself or a distinctive username ('sure'); the name it spells out written as one, the person's word
+ *   together with their own domain, or a plain username used as one ("/jonathan", "@jonathan") ('likely').
  *   Anything looser is kept as 'possible' (see possiblyTarget) and labelled that way everywhere.
+ * Matches on a name alone are then checked against the page itself (namesakeRule).
  */
-function mentionsTarget(r: WebResult, tokens: string[], t: EmailTarget | null, v: HandleVariants | null): Confidence | null {
+function mentionsTarget(r: WebResult, tokens: string[], t: EmailTarget | null, v: HandleVariants | null): Match | null {
   const raw = strip(`${r.title} ${r.snippet} ${decoded(r.url)}`);
   const text = raw.replace(/[-_.]/g, ' ');
-  if (!t) return text.includes(tokens[0]) && text.includes(tokens[tokens.length - 1]) ? 'likely' : null;
+  if (!t) return text.includes(tokens[0]) && text.includes(tokens[tokens.length - 1]) ? { confidence: 'likely', tie: 'name' } : null;
 
-  if (hasWord(raw, t.email)) return 'sure';
+  if (hasWord(raw, t.email)) return { confidence: 'sure', tie: 'email' };
+  const name = spelledName(t, v);
   if (t.handle && t.distinctive) {
     const joined = t.handle.replace(/[._-]/g, ''); // many sites don't allow dots in usernames
-    if (hasWord(raw, t.handle) || (joined.length >= 8 && hasWord(raw, joined))) return 'sure';
+    // "john.smith" is distinctive by its dot, but written out it is just the name: only a possible match, like the name itself.
+    if (hasWord(raw, t.handle) || (joined.length >= 8 && hasWord(raw, joined))) return commonNameHandle(t, v) ? { confidence: 'possible', tie: 'name' } : { confidence: 'sure', tie: 'handle' };
   }
-  if (t.nameParts && hasWord(text, t.nameParts[0]) && hasWord(text, t.nameParts[t.nameParts.length - 1])) return 'likely';
-  if (t.domain && t.person && hasWord(text, t.person) && (hasWord(raw, t.domain) || (t.brand && hasWord(raw, t.brand)))) return 'likely';
+  // The full name, written as one ("Josh Kelly | Houston Texans" is not "Kelly Houston"). Shared by thousands, it is only possible.
+  if (t.nameParts && name && nameSideBySide(raw, [name.first], name.last)) return { confidence: name.common ? 'possible' : 'likely', tie: 'name' };
+  if (t.domain && t.person && hasWord(text, t.person) && (hasWord(raw, t.domain) || (t.brand && hasWord(raw, t.brand)))) return { confidence: 'likely', tie: 'domain' };
   // A username, not the "@gmail" of an address or a host name like //jonathan.com
   // (next to a domain of their own, the bare username says too little: "robin")
-  if (t.handle && !t.domain && new RegExp(`(?:(?<![a-z0-9._-])@|/)${escapeRe(t.handle)}(?![a-z0-9_-]|\\.[a-z])`).test(raw)) return 'likely';
-  return v && possiblyTarget(r, raw, v) ? 'possible' : null;
+  if (t.handle && !t.domain && new RegExp(`(?:(?<![a-z0-9._-])@|/)${escapeRe(t.handle)}(?![a-z0-9_-]|\\.[a-z])`).test(raw)) return { confidence: 'likely', tie: 'user' };
+  const loose = v ? possiblyTarget(r, raw, v, !!name?.common) : null;
+  return loose ? { confidence: 'possible', tie: loose } : null;
+}
+
+/** On a site where people have profiles or listings: a page there under a shared name is an account somebody has, not an article. */
+function onProfileSite(url: string): boolean {
+  const host = hostOf(url);
+  return ALL_SOURCES.some((s) => s.id !== 'archive' && (host === s.domain || host.endsWith(`.${s.domain}`) || s.aliases?.some((a) => host === a || host.endsWith(`.${a}`))));
+}
+
+/**
+ * The last word on a match that rests on a name alone (or on their word next to their domain), read off the page itself:
+ *   - a death (obituary, funeral home): never them, they are alive and scanning themselves. Dropped.
+ *   - a crime, an arrest, a court case, an accident: a stranger's, unless the name is rare. Then only possible; ranked last.
+ *   - a common full name: an article about one of thousands of John Smiths is dropped; a profile or listing under it is
+ *     kept as possible, to recognise or not.
+ * Matches on the address or the username are theirs whatever the page is about, and are never changed here.
+ */
+export function namesakeRule(m: Match, r: WebResult, common: boolean): Confidence | null {
+  if (m.tie === 'email' || m.tie === 'handle' || m.tie === 'user') return m.confidence;
+  const kind = sensitivePage(strip(`${r.title} ${r.snippet}`), r.url);
+  if (kind === 'death') return m.tie === 'domain' ? 'possible' : null;
+  if (m.tie === 'domain') return kind ? 'possible' : m.confidence;
+  if (kind === 'incident') return common ? null : 'possible';
+  if (common) return onProfileSite(r.url) ? 'possible' : null;
+  return m.confidence;
 }
 
 /** The usernames a result shows: @mentions, and the first parts of its address (x.com/joegriffin, reddit.com/user/joegriffin). Letters only. */
@@ -285,29 +320,28 @@ function usernamesIn(r: WebResult, raw: string): string[] {
 /**
  * A page that fits a variant of the address: the username without its digits or dots ("joegriffin" for joegriffin79), a
  * longer or renumbered one on a profile page, or the name it spells out, short forms included ("Joseph Griffin").
- * One shared word (just "Joe", just "Griffin") is never enough.
+ * One shared word (just "Joe", just "Griffin") is never enough. 'name' when it rests on the name alone, 'user' on a username.
+ * `common`: the name is shared by thousands ("John Smith"), so a mere initial ("J. Smith") says nothing.
  */
-function possiblyTarget(r: WebResult, raw: string, v: HandleVariants): boolean {
+function possiblyTarget(r: WebResult, raw: string, v: HandleVariants, common = false): 'name' | 'user' | null {
   const { base, name, firsts } = v;
   if (name) {
-    const words = raw.replace(/[^a-z0-9]+/g, ' ');
-    const first = `(?:${firsts.map(escapeRe).join('|')})`;
-    const last = escapeRe(name[1]);
-    // Side by side, with at most a middle name between them: a page listing "Joe Smith, Amy Griffin" is about neither.
-    // In a page's own title the initial is enough: "J. Griffin".
-    if (new RegExp(`(?<![a-z0-9])${escapeRe(name[0][0])} ${last}(?![a-z0-9])`).test(strip(r.title).replace(/[^a-z0-9]+/g, ' '))) return true;
-    if (new RegExp(`(?<![a-z0-9])(?:${first} (?:[a-z]+ )?${last}|${last} ${first})(?![a-z0-9])`).test(words)) return true;
+    // Side by side in one phrase, with at most a middle name between them: a page listing "Joe Smith, Amy Griffin" is about
+    // neither, and "Josh Kelly | Houston Texans" is not Kelly Houston. In a page's own title the initial is enough: "J. Griffin".
+    if (!common && nameSideBySide(strip(r.title), [name[0][0]], name[1])) return 'name';
+    if (nameSideBySide(raw, firsts, name[1])) return 'name';
   }
-  if (v.stripped && name && hasWord(raw, v.stripped)) return true;
-  if (!base) return false;
-  if (name && hasWord(raw, base)) return true;
+  // The username as it is spelled without its digits ("joe.griffin" for joe.griffin79): for a common name, still just the name.
+  if (v.stripped && name && hasWord(raw, v.stripped)) return common ? 'name' : 'user';
+  if (!base) return null;
+  if (name && hasWord(raw, base)) return common ? 'name' : 'user';
   const users = usernamesIn(r, raw);
   // Two names in a row are rare enough to look for inside a longer username, and so is a long word ("sunnybeach" in "sunnybeach_x").
   // A shorter one ("kmiller84") has to be the whole username, on a site that has them; or stand in the page's title.
-  if (name || base.length >= 9) return users.some((u) => u.includes(base));
-  if (base.length >= 7 && (users.includes(base) || hasWord(strip(r.title), base))) return true;
+  if (name || base.length >= 9) return users.some((u) => u.includes(base)) ? (common ? 'name' : 'user') : null;
+  if (base.length >= 7 && (users.includes(base) || hasWord(strip(r.title), base))) return 'user';
   const host = hostOf(r.url);
-  return ALL_SOURCES.some((s) => s.category !== 'broker' && (host === s.domain || host.endsWith(`.${s.domain}`))) && users.includes(base);
+  return ALL_SOURCES.some((s) => s.category !== 'broker' && (host === s.domain || host.endsWith(`.${s.domain}`))) && users.includes(base) ? 'user' : null;
 }
 
 /**
@@ -464,6 +498,24 @@ async function waybackCopies(t: EmailTarget): Promise<WebResult[]> {
   return found.flatMap((r) => (r.status === 'fulfilled' && r.value ? [r.value] : []));
 }
 
+/**
+ * How surely a search result is about whoever is searched for (`target`: an email address, or a name), or null when it isn't.
+ * The one rule every result of the search goes through.
+ */
+export function judgeFor(target: string): (r: WebResult) => Confidence | null {
+  const name = target.trim();
+  const email = isEmail(name) ? parseEmail(name) : null;
+  const variants = email ? handleVariants(email) : null;
+  const tokens = [...nameTokens(name), ...(variants?.name ?? [])];
+  // A name thousands share ("John Smith"): a page that only names it is about one of them.
+  const common = !!(email && spelledName(email, variants)?.common);
+  return (r) => {
+    if (r.exact) return 'sure';
+    const m = mentionsTarget(r, tokens, email, variants);
+    return m && (email ? namesakeRule(m, r, common) : m.confidence);
+  };
+}
+
 export const webProvider: SearchProvider = {
   id: 'web',
   isMock: false,
@@ -500,11 +552,14 @@ export const webProvider: SearchProvider = {
     // Run the groups in parallel, stream each group's sources as it completes.
     let failedGroups = 0;
     // Next to the web search, within their own few seconds. Null = could not be checked.
-    const signals = Promise.all([
-      email ? breachFindings(email.email) : null,
-      email ? gravatarFinding(email.email).catch(() => null) : null,
-      directLookups(email, variants, name, q.city).catch(() => ({ hits: [], lookups: 0 })),
-    ]);
+    // Each is shown the moment it is back, whichever comes first: the first result doesn't wait for the slowest site.
+    const direct = directJobs(email, variants, name, q.city);
+    type Signal = { kind: 'breaches'; value: Awaited<ReturnType<typeof breachFindings>> } | { kind: 'avatar'; value: Awaited<ReturnType<typeof gravatarFinding>> } | { kind: 'direct'; value: DirectHit[] };
+    const signals: Promise<Signal>[] = [
+      ...(email ? [breachFindings(email.email).then((value): Signal => ({ kind: 'breaches', value }))] : []),
+      ...(email ? [gravatarFinding(email.email).catch(() => null).then((value): Signal => ({ kind: 'avatar', value }))] : []),
+      ...direct.jobs.map((p) => p.then((value): Signal => ({ kind: 'direct', value }))),
+    ];
     // Most images come from the query as a whole, not from one page. A query that found nothing about this person is left out:
     // its images are of something else. Kept with how surely the query was about them, so the best ones are shown first.
     const images = new Map<string, number>();
@@ -520,7 +575,7 @@ export const webProvider: SearchProvider = {
       sentImages = key;
       return { type: 'images', urls };
     };
-    const judge = (r: WebResult): Confidence | null => (r.exact ? 'sure' : mentionsTarget(r, tokens, email, variants));
+    const judge = judgeFor(name);
     // Without a Tavily key there is nothing to ration: every query goes down the whole chain.
     const backends = configuredBackends();
     const rationed = !deep && backends[0].name === 'tavily';
@@ -558,34 +613,42 @@ export const webProvider: SearchProvider = {
     for (const run of runs) for (const s of run.srcs) yield { type: 'source_start', source: { id: s.id, name: s.name, domain: s.domain } };
 
     for (const source of breachSource) yield { type: 'source_start', source };
-    const [breaches, avatar, direct] = await signals;
-    if (avatar?.image) images.set(avatar.image, 10); // theirs for sure, so it comes first
-    for (const d of [...(breaches ?? []), ...(avatar?.finding ? [avatar.finding] : [])]) {
-      const finding: Finding = { ...d, id: `f${++n}`, candidateId: null };
-      if (d.sourceDomain === 'gravatar.com' && d.url) seenUrls.add(normUrl(d.url));
-      findings.push({ ...finding, _text: '', _sure: true, _person: null });
-      if (d.sourceDomain === 'gravatar.com') totalHits.set('gravatar', 1); // reported when its own search is in
-      yield { type: 'finding', finding };
+    const waiting = new Map(signals.map((p, i) => [i, p.then((sig) => ({ i, sig }))]));
+    while (waiting.size) {
+      const { i, sig } = await Promise.race(waiting.values());
+      waiting.delete(i);
+      if (sig.kind === 'breaches' || sig.kind === 'avatar') {
+        const avatar = sig.kind === 'avatar' ? sig.value : null;
+        if (avatar?.image) images.set(avatar.image, 10); // theirs for sure, so it comes first
+        const drafts = sig.kind === 'breaches' ? (sig.value ?? []) : avatar?.finding ? [avatar.finding] : [];
+        for (const d of drafts) {
+          const finding: Finding = { ...d, id: `f${++n}`, candidateId: null };
+          if (d.sourceDomain === 'gravatar.com' && d.url) seenUrls.add(normUrl(d.url));
+          findings.push({ ...finding, _text: '', _sure: true, _person: null });
+          if (d.sourceDomain === 'gravatar.com') totalHits.set('gravatar', 1); // reported when its own search is in
+          yield { type: 'finding', finding };
+        }
+        // Not reported as done when it could not be checked: "0" would read as "in no breach".
+        if (sig.kind === 'breaches' && sig.value) for (const source of breachSource) yield { type: 'source_done', source, hits: sig.value.length };
+      } else {
+        // Before any web result is read, so a page both of them found is only listed once.
+        for (const { finding: d, image } of sig.value) {
+          const key = normUrl(d.url ?? '');
+          if (image) addImages([image], RANK[d.confidence ?? 'possible'] + 0.5);
+          if (seenUrls.has(key)) continue;
+          seenUrls.add(key);
+          if (d.confidence === 'possible') possible++;
+          const src = sourceFor(d.url ?? '', 'web');
+          const sourceId = sources.includes(src) ? src.id : WEB.id;
+          totalHits.set(sourceId, (totalHits.get(sourceId) ?? 0) + 1); // reported when its own search is in
+          const finding: Finding = { ...d, title: sanitize(d.title, src).slice(0, 140), snippet: sanitize(d.snippet ?? '', src).slice(0, 220) || undefined, id: `f${++n}`, candidateId: null };
+          findings.push({ ...finding, _text: `${d.title} ${d.snippet ?? ''}`, _sure: d.confidence === 'sure', _person: null });
+          yield { type: 'finding', finding };
+        }
+      }
+      const early = imagesEvent(); // Gravatar's and the accounts' own pictures, as they come
+      if (early) yield early;
     }
-    // Not reported as done when it could not be checked: "0" would read as "in no breach".
-    if (breaches) for (const source of breachSource) yield { type: 'source_done', source, hits: breaches.length };
-    // Before any web result is read, so a page both of them found is only listed once.
-    for (const { finding: d, image } of direct.hits) {
-      const key = normUrl(d.url ?? '');
-      if (image) addImages([image], RANK[d.confidence ?? 'possible'] + 0.5);
-      if (seenUrls.has(key)) continue;
-      seenUrls.add(key);
-      if (d.confidence === 'possible') possible++;
-      const src = sourceFor(d.url ?? '', 'web');
-      const sourceId = sources.includes(src) ? src.id : WEB.id;
-      totalHits.set(sourceId, (totalHits.get(sourceId) ?? 0) + 1); // reported when its own search is in
-      const finding: Finding = { ...d, title: sanitize(d.title, src).slice(0, 140), snippet: sanitize(d.snippet ?? '', src).slice(0, 220) || undefined, id: `f${++n}`, candidateId: null };
-      findings.push({ ...finding, _text: `${d.title} ${d.snippet ?? ''}`, _sure: d.confidence === 'sure', _person: null });
-      yield { type: 'finding', finding };
-    }
-
-    const early = imagesEvent(); // Gravatar and the direct lookups
-    if (early) yield early;
 
     /** Findings that did not come from the web search. */
     const free = findings.length;
