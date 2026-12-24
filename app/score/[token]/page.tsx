@@ -71,7 +71,7 @@ export default async function ScorePage({ params }: { params: Promise<{ token: s
         </ul>
 
         <p className="mt-6 text-[15px] leading-relaxed text-mute">
-          The score goes up with every public trace a scan finds: most for a breach with passwords, then people-search listings, old accounts, pages and profiles. This page shows only the score and counts, never who it belongs to or what was found.
+          The score goes up with every public trace a scan finds: most for a breach with passwords, then people-search listings, old accounts, pages and profiles. Each people-search site that could still list someone adds a little too, even before anything is matched on it. This page shows only the score and counts, never who it belongs to or what was found.
         </p>
 
         <ShareCta className="btn-primary mt-8 sm:max-w-[320px]" />

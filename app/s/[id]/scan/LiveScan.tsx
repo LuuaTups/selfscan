@@ -15,7 +15,7 @@ type Src = { id: string; name: string; domain: string; status: string; hits: num
 type Hit = { id: string; category: string; sourceName: string; sourceDomain: string; breach?: boolean; possible?: boolean };
 type Person = { id: string; location: string | null; headline: string | null; hits: number };
 /** The counts of the results page (lib/outcome.ts), sent when the scan is done. */
-type Summary = { found: number; images: number; breaches: number; brokers: number };
+type Summary = { found: number; images: number; breaches: number; brokers: number; /** people-search sites to check: never counted as found */ directories?: number };
 type Snap = { status: 'created' | 'scanning' | 'done' | 'failed'; progress: { done: number; total: number }; sources: Src[]; hits: Hit[]; people: Person[]; photos: number; summary: Summary | null; next: 'results' | null; reason?: string | null };
 
 const LOOKING: Record<Focus, string> = {
@@ -294,6 +294,11 @@ export function LiveScan({
               {allShown ? `public trace${hitCount === 1 ? '' : 's'} exposed` : `raw match${hitCount === 1 ? '' : 'es'} so far`}
             </span>
           </p>
+          {final && !hitCount && !!final.directories && (
+            <p className="mt-2 text-[15px] leading-snug text-silver">
+              {final.directories} people-search {final.directories === 1 ? 'site' : 'sites'} to check: none matched you yet, but {final.directories === 1 ? 'it' : 'they'} could still list you.
+            </p>
+          )}
           <dl className="mt-5 border-b border-line">
             {tally.map((t) => (
               <div key={t.label} className="ledger-row py-2!">

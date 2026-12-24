@@ -131,3 +131,17 @@ describe('scanOutcome', () => {
     assert.equal(out.counts.images, 0);
   });
 });
+
+describe('scanSnapshot (end of the scanning screen)', () => {
+  test('a scan with only directories: 0 found, the directories counted apart, the same numbers as the results page', async () => {
+    const { scanSnapshot } = await import('@/lib/scanlive');
+    const scan = await insertScan({ name: 'qa-empty@example.com', status: 'done' });
+    for (const d of ['spokeo.com', 'whitepages.com', 'radaris.com']) await insertFinding(scan.id, { category: 'broker', signal: 'coverage', source_domain: d });
+    const snap = (await scanSnapshot(scan.id))!;
+    assert.deepEqual(snap.summary, { found: 0, images: 0, breaches: 0, brokers: 0, directories: 3 });
+    assert.equal(snap.hits.length, 0); // a directory is never a hit
+    const out = await scanOutcome((await q1('select * from scans where id = $1', [scan.id])) as any);
+    assert.equal(out.counts.found, snap.summary!.found);
+    assert.equal(out.counts.directories, snap.summary!.directories);
+  });
+});

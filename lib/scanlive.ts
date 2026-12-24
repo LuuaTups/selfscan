@@ -26,7 +26,8 @@ export type LiveSnapshot = {
   reason: string | null;
 };
 
-export type LiveSummary = Pick<Tally, 'found' | 'images' | 'breaches' | 'brokers'>;
+/** `directories`: people-search sites to check, never part of `found` (the results page shows them apart, and so does the share card). */
+export type LiveSummary = Pick<Tally, 'found' | 'images' | 'breaches' | 'brokers' | 'directories'>;
 
 /** Per source, how many of the final results came from it. Pages on ordinary sites belong to the open-web rows, breaches to the index. */
 function finalSources(sources: LiveSource[], findings: Finding[]): LiveSource[] {
@@ -72,7 +73,7 @@ export async function scanSnapshot(id: string): Promise<LiveSnapshot | null> {
     hits: findings.map((f) => ({ id: f.id, category: f.category, sourceName: f.source_name, sourceDomain: f.source_domain, breach: isBreach({ signal: f.signal ?? undefined }), possible: f.confidence === 'possible', candidateId: f.candidate_id })),
     people: people.map((p) => ({ ...p, hits: findings.filter((f) => f.candidate_id === p.id).length })),
     photos: parseImages(s.photos).length,
-    summary: outcome && { found: outcome.counts.found, images: outcome.counts.images, breaches: outcome.counts.breaches, brokers: outcome.counts.brokers },
+    summary: outcome && { found: outcome.counts.found, images: outcome.counts.images, breaches: outcome.counts.breaches, brokers: outcome.counts.brokers, directories: outcome.counts.directories },
     next: s.status === 'done' ? 'results' : null,
     reason: s.fail_reason,
   };

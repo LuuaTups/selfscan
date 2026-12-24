@@ -4,7 +4,10 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement, isValidElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { getScoreShare, isShareToken, shareRows, shareTokenFor } from '@/lib/score-shares';
+import { directoriesOf, getScoreShare, isShareToken, shareRows, shareTokenFor } from '@/lib/score-shares';
+import { exposureScore, scoreOfWeight } from '@/lib/scoring';
+import { tally } from '@/lib/outcome';
+import { directoryCoverage } from '@/lib/search/signals';
 import { POST as shareRoute } from '@/app/api/scans/[id]/score-share/route';
 import ScorePage, { generateMetadata } from '@/app/score/[token]/page';
 import OgImage from '@/app/score/[token]/opengraph-image';
@@ -40,7 +43,7 @@ describe('lib/score-shares', () => {
     const t2 = await shareTokenFor('scan_ccc', 90, { ...T, found: 99 });
     assert.equal(t1, t2);
     const snap = await getScoreShare(t1);
-    assert.deepEqual(snap, { score: 40, found: 3, breaches: 1, images: 2, brokers: 1, accounts: 1, threads: 0 });
+    assert.deepEqual(snap, { score: 40, found: 3, breaches: 1, images: 2, brokers: 1, accounts: 1, threads: 0, directories: 6 });
   });
 
   test('two taps at once get the same token', async () => {
@@ -63,6 +66,53 @@ describe('lib/score-shares', () => {
       { n: 1, label: 'data breach' },
       { n: 2, label: 'broker listings' },
       { n: 3, label: 'threads & pages' },
+    ]);
+  });
+});
+
+describe('score and counts agree (a score made of directories only is never "0 results found")', () => {
+  test('no match: the six directories are the score, and the rows say so', async () => {
+    const dirs = directoryCoverage([]);
+    assert.equal(dirs.length, 6);
+    const score = exposureScore(dirs);
+    assert.equal(score, 21);
+    const t = tally([], dirs, 0);
+    const token = await shareTokenFor('scan_dirs_only', score, t);
+    const snap = (await getScoreShare(token))!;
+    assert.equal(snap.directories, 6);
+    assert.deepEqual(shareRows(snap), [{ n: 6, label: 'broker sites to check' }]);
+    const html = renderToStaticMarkup(await ScorePage({ params: Promise.resolve({ token }) }));
+    assert.ok(!/results found/.test(html), 'no "0 results found" next to a score of 21');
+    assert.match(html, /broker sites to check/);
+    await OgImage({ params: Promise.resolve({ token }) });
+    const drawn = texts((globalThis as any).__lastOg).join(' | ');
+    assert.ok(drawn.includes('broker sites to check') && !drawn.includes('results found'), drawn);
+  });
+
+  test('an old snapshot (directories not stored): read back from the score when nothing was found', async () => {
+    await q(`insert into score_shares (token, scan_id, score, found) values ('prevsnapshotaaaa', 'scan_old_1', 21, 0)`);
+    await q(`insert into score_shares (token, scan_id, score, found) values ('prevsnapshotbbbb', 'scan_old_2', 0, 0)`);
+    await q(`insert into score_shares (token, scan_id, score, found, breaches) values ('prevsnapshotcccc', 'scan_old_3', 60, 2, 2)`);
+    const a = (await getScoreShare('prevsnapshotaaaa'))!;
+    assert.equal(a.directories, 6);
+    assert.deepEqual(shareRows(a), [{ n: 6, label: 'broker sites to check' }]);
+    assert.deepEqual(shareRows((await getScoreShare('prevsnapshotbbbb'))!), [{ n: 0, label: 'results found' }]);
+    const c = (await getScoreShare('prevsnapshotcccc'))!;
+    assert.equal(c.directories, 0); // can't be told apart from the matches: not shown rather than guessed
+    assert.deepEqual(shareRows(c), [{ n: 2, label: 'results found' }, { n: 2, label: 'data breaches' }]);
+  });
+
+  test('directoriesOf inverts the score for every directory count the scan can have', () => {
+    for (let n = 1; n <= 30; n++) assert.equal(directoriesOf({ score: scoreOfWeight(n), found: 0 }), n, String(n));
+    assert.equal(directoriesOf({ score: 21, found: 1 }), 0);
+    assert.equal(directoriesOf({ score: 0, found: 0 }), 0);
+  });
+
+  test('with matches, the directories are an extra row after the found kinds; one site is singular', () => {
+    assert.deepEqual(shareRows({ found: 2, breaches: 1, images: 0, brokers: 0, accounts: 0, threads: 0, directories: 1 }), [
+      { n: 2, label: 'results found' },
+      { n: 1, label: 'data breach' },
+      { n: 1, label: 'broker site to check' },
     ]);
   });
 });

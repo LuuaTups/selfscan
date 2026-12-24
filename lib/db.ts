@@ -312,6 +312,8 @@ create table if not exists score_shares (
   created_at timestamptz not null default now()
 );
 create unique index if not exists score_shares_scan_idx on score_shares (scan_id);
+-- people-search sites nothing was matched on (they weigh 1 each in the score); null on snapshots taken before it was stored
+alter table score_shares add column if not exists directories int;
 `;
 
 async function makeDriver(): Promise<Driver> {
