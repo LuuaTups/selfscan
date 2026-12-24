@@ -91,7 +91,7 @@ export function AnalyticsDashboard({ linkKey }: { /** Opened with ?key=: traded 
             empty="No pill taps or scans in this range."
             rows={data.intents.map((r) => ({ ...r, name: r.label }))}
           />
-          <CheckoutHealth rows={data.checkout_health} />
+          <CheckoutHealth rows={data.checkout_health} unlockToForm={data.unlock_to_form_ms} />
           <div className="grid lg:grid-cols-2 lg:gap-x-14">
             <Devices rows={data.devices} />
             <Ranked title="Unlock surfaces" empty="No unlock clicks yet." rows={data.top_triggers.surfaces.map((r) => ({ name: words(r.surface), ...r }))} />
@@ -211,7 +211,8 @@ function Breakdown({ title, note, head, empty, rows }: { title: string; note: st
 }
 
 /** Checkout & in-app browser health: raw counts in the range, with how many scans they came from. */
-function CheckoutHealth({ rows }: { rows: Summary['checkout_health'] }) {
+function CheckoutHealth({ rows, unlockToForm }: { rows: Summary['checkout_health']; unlockToForm: Summary['unlock_to_form_ms'] }) {
+  const ms = (v: number | null) => (v === null ? '—' : `${Math.round(v).toLocaleString('en-US')} ms`);
   const by = new Map(rows.map((r) => [r.key, r]));
   const share = (a?: string, b?: string) => {
     const x = a ? by.get(a)?.scans ?? 0 : 0;
@@ -221,7 +222,7 @@ function CheckoutHealth({ rows }: { rows: Summary['checkout_health'] }) {
   return (
     <Section
       title="Checkout & In-App Browser Health"
-      note={`Server events in this range (count, and distinct scans). Consent ticked per box seen: ${share('consent_tick', 'consent_view')} of scans. In-app browsers that tapped out to Safari/Chrome: ${share('inapp_open_browser_click', 'inapp_detected')} of scans.`}
+      note={`Server events in this range (count, and distinct scans). Consent ticked per box seen: ${share('consent_tick', 'consent_view')} of scans. In-app browsers that tapped out to Safari/Chrome: ${share('inapp_open_browser_click', 'inapp_detected')} of scans. Median unlock tap → card form on screen: ${ms(unlockToForm.all)} (in-app ${ms(unlockToForm.inapp)}).`}
     >
       <div className="overflow-x-auto">
         <table className="w-full">

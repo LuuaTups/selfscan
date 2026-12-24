@@ -40,6 +40,8 @@ export type Summary = {
   funnel: FunnelStep[];
   /** Checkout friction and in-app browser moments in the range, for checking whether the checkout fixes move anything. */
   checkout_health: HealthRow[];
+  /** Median ms from the first unlock tap to the card fields ready and on screen (unlock_to_form), all and in-app only. */
+  unlock_to_form_ms: { all: number | null; inapp: number | null };
   attribution: (Counts & { utm_content: string; focus_rate: number; scan_rate: number; unlock_rate: number; checkout_rate: number; purchase_rate: number })[];
   /** By hero pill. Sessions that neither tapped a pill nor scanned have no intent and are left out. */
   intents: (Counts & { intent: string; label: string; focus_rate: number; scan_rate: number; unlock_rate: number; checkout_rate: number; purchase_rate: number })[];
@@ -77,6 +79,8 @@ const HEALTH: { key: string; label: string; name: string; where?: string }[] = [
   { key: 'inapp_open_browser_click', label: 'Open-in-browser taps (all)', name: 'inapp_open_browser_click' },
   { key: 'inapp_open', label: '… “Open in Safari/Chrome”', name: 'inapp_open_browser_click', where: `props->>'action' = 'open'` },
   { key: 'inapp_copy', label: '… “Copy link”', name: 'inapp_open_browser_click', where: `props->>'action' = 'copy'` },
+  { key: 'unlock_to_form', label: 'Unlock tap → card form on screen', name: 'unlock_to_form' },
+  { key: 'unlock_to_form_inapp', label: '… in Facebook / Instagram / TikTok', name: 'unlock_to_form', where: `props->>'app' is not null` },
   { key: 'consent_view', label: 'Consent box seen', name: 'consent_view' },
   { key: 'consent_tick', label: 'Consent box ticked', name: 'consent_tick', where: `props->>'on' = 'true'` },
   { key: 'waiver_prompt', label: 'Pay tapped without the consent tick', name: 'waiver_prompt' },
@@ -149,7 +153,13 @@ export async function analyticsSummary(range: Range): Promise<Summary> {
   const healthSql = `select ${HEALTH.map(
     (h, i) => `count(*) filter (where name = '${h.name}'${h.where ? ` and ${h.where}` : ''})::int as e${i},
       count(distinct scan_id) filter (where name = '${h.name}'${h.where ? ` and ${h.where}` : ''})::int as s${i}`,
-  ).join(',\n    ')}
+  ).join(',\n    ')},
+    ${(['all', 'inapp'] as const)
+      .map(
+        (k) => `round(percentile_cont(0.5) within group (order by least(greatest((props->>'unlock_to_form_ms')::numeric, 0), 120000))
+      filter (where name = 'unlock_to_form' and jsonb_typeof(props->'unlock_to_form_ms') = 'number'${k === 'inapp' ? ` and props->>'app' is not null` : ''}))::float8 as m_${k}`,
+      )
+      .join(',\n    ')}
     from events where name = any($1::text[])${span ? ` and created_at > now() - interval '${span}'` : ''}`;
 
   const [overview, steps, attribution, intents, devices, teasers, surfaces, recent, experimentData, health] = await Promise.all([
@@ -182,7 +192,7 @@ export async function analyticsSummary(range: Range): Promise<Summary> {
         bool_or(event_name = 'checkout_completed') as purchased
       from analytics_events where ${where} group by session_id order by max(id) desc limit 30`),
     Promise.all(EXPERIMENTS.map((e) => q<Omit<ExperimentArm, 'unlock_rate' | 'checkout_rate' | 'purchase_rate' | 'unlock_to_checkout'>>(arms(e)))),
-    q1<Record<string, number>>(healthSql, [[...new Set(HEALTH.map((h) => h.name))]]),
+    q1<Record<string, number | null>>(healthSql, [[...new Set(HEALTH.map((h) => h.name))]]),
   ]);
 
   // Timelines: the first 200 events of each of those sessions.
@@ -221,6 +231,7 @@ export async function analyticsSummary(range: Range): Promise<Summary> {
       return { key, label, sessions: n[i], step_rate: step, drop_off: step === null ? null : Math.max(0, Math.round((100 - step) * 10) / 10), overall_rate: rate(n[i], n[0]) };
     }),
     checkout_health: HEALTH.map((h, i) => ({ key: h.key, label: h.label, events: health?.[`e${i}`] ?? 0, scans: health?.[`s${i}`] ?? 0 })),
+    unlock_to_form_ms: { all: health?.m_all ?? null, inapp: health?.m_inapp ?? null },
     attribution: attribution.map((r) => ({ ...r, ...rates(r) })),
     intents: intents.map((r) => ({ ...r, label: INTENTS.find((i) => i.id === r.intent)?.label ?? r.intent, ...rates(r) })),
     devices: devices.map((r) => ({ ...r, conversion_rate: rate(r.purchases, r.sessions) })),

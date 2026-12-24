@@ -2,6 +2,13 @@
 export const CHECKOUT_ID = 'unlock-dossier';
 /** The payment form inside it: where every unlock tap lands, so the card fields and the pay button are on screen without another scroll. */
 export const FORM_ID = 'checkout-form';
+/**
+ * The pay step inside it: the consent box, the card fields and the pay button, one screen tall on a 390x844 phone. An unlock
+ * tap scrolls here (past the order summary and extras), so the card form is in view at once.
+ */
+export const PAY_STEP_ID = 'checkout-pay';
+/** The card fields, watched for unlock_to_form (tap → fields ready and on screen). */
+export const CARD_FIELDS_ID = 'checkout-card-fields';
 
 /** Any "unlock" tap. The checkout answers it (Paywall.tsx): loads the payment form, names the item and scrolls to the form. */
 export const OPEN_EVENT = 'open-paywall';

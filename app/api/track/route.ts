@@ -9,7 +9,7 @@ const ALLOWED = new Set([
   'paywall_plan', 'paywall_bump', 'consent_view', 'consent_tick', 'wallets', 'card_open', 'checkout_error', 'pay_other_method',
   'pay_retry_new_card', 'checkout_3ds_incomplete', 'waiver_prompt',
   'inapp_detected', 'inapp_open_browser_click',
-  'checkout_ready', 'checkout_load_error',
+  'checkout_ready', 'checkout_load_error', 'unlock_to_form',
   'upsell_view', 'upsell_decline', 'upsell_click', 'upsell_skip', 'upsell_checkout_ready', 'upsell_paid', 'removal_pack_copy', 'removal_pack_pdf', 'fix_toggle', 'fix_link',
   'ownership_confirm', 'check_source_click', 'locked_row_tap',
   'exit_offer_shown', 'paywall_back_downsell', 'paywall_idle_downsell',

@@ -14,7 +14,7 @@ import { paymentFailure } from '@/lib/declines';
 import { severity } from '@/lib/scoring';
 import { isEmail } from '@/lib/target';
 import { adEvent } from '@/components/Ads';
-import { CHECKOUT_ID, EXIT_EVENT, FORM_ID, OFFER_EVENT, OPEN_EVENT, dropBackGuard, exitShown, isPaying, markExitShown, openCheckout, setPaying, type OpenDetail } from '@/lib/unlock';
+import { CARD_FIELDS_ID, CHECKOUT_ID, EXIT_EVENT, FORM_ID, PAY_STEP_ID, OFFER_EVENT, OPEN_EVENT, dropBackGuard, exitShown, isPaying, markExitShown, openCheckout, setPaying, type OpenDetail } from '@/lib/unlock';
 import { ExpiryCountdown, useTimeLeft } from './ExpiryCountdown';
 import { ScoreSimulator, type ScorePlan } from './ScoreSimulator';
 import { WhyNow } from './WhyNow';
@@ -36,6 +36,8 @@ const dueToday = (intro: boolean) => (intro ? FIRST50.amount : YEARLY.amount);
 /** "$2.98": both, when the deep read is ticked. */
 const withDeepReadPrice = (intro: boolean) => money(dueToday(intro) + PRICES.deep_read, YEARLY.currency);
 /** Next to every pay button while the deep read is ticked: it is a second charge, and a wallet sheet only shows the first. */
+/** Under the consent box, right above the card form. */
+const TRUST_LINE = 'Secure payment by Stripe · Cancel anytime from your email link';
 const DEEP_READ_TERMS = `Plus ${DEEP_READ_PRICE} once for the AI deep read, as a separate payment on the same card right after. It does not renew.`;
 
 type InApp = 'TikTok' | 'Instagram' | 'Facebook';
@@ -111,8 +113,15 @@ export type PaywallProps = {
 
 const s1 = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
+/**
+ * To the pay step (consent box, card fields, pay button), or the whole form before it has rendered. In Facebook / Instagram /
+ * TikTok it jumps there at once: their web views animate long smooth scrolls slowly, and that wait is where taps were lost.
+ */
 const scrollToForm = () =>
-  document.getElementById(FORM_ID)?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  (document.getElementById(PAY_STEP_ID) ?? document.getElementById(FORM_ID))?.scrollIntoView({
+    block: 'start',
+    behavior: inAppBrowser() || window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+  });
 
 /**
  * The checkout, embedded in the page at the end of the dossier (#unlock-dossier). One plan, one price.
@@ -121,8 +130,8 @@ const scrollToForm = () =>
 export function PaywallController(p: PaywallProps) {
   const [label, setLabel] = useState<string | null>(null);
   /**
-   * Stripe's fields are mounted (they stay mounted from then on, so nothing typed is ever lost). Set once the page is idle, on
-   * the first input, near the checkout or on a tap. Mounting creates nothing on our side or in Stripe: the payment is only
+   * Stripe's fields are mounted (they stay mounted from then on, so nothing typed is ever lost). Set right after the page has
+   * hydrated, so an unlock tap lands on ready fields (a skeleton holds their place until then). Mounting creates nothing on our side or in Stripe: the payment is only
    * created by /api/checkout/intent when the pay button is pressed.
    */
   const [near, setNear] = useState(false);
@@ -154,17 +163,33 @@ export function PaywallController(p: PaywallProps) {
   const formReady = useRef(false);
   /** A tap landed before the form was ready: scroll to it once more when it is, unless they scroll themselves first. */
   const reScroll = useRef(false);
+  /** unlock_to_form: sent (or being watched for) on this page view. */
+  const formTimed = useRef(false);
 
-  // Preload the payment form once the page is idle, so an unlock tap lands on ready fields.
-  useEffect(() => {
-    const load = () => setNear(true);
-    if (typeof window.requestIdleCallback === 'function') {
-      const id = window.requestIdleCallback(load, { timeout: 2500 });
-      return () => window.cancelIdleCallback(id);
-    }
-    const t = setTimeout(load, 1500);
-    return () => clearTimeout(t);
-  }, []);
+  /**
+   * unlock_to_form: ms from the first unlock tap until the card fields are both ready and on screen, once per page view.
+   * Called on the tap and when the fields report ready; whichever comes second starts watching the fields.
+   */
+  function timeUnlockToForm() {
+    const tapped = tapAt.current;
+    const el = document.getElementById(CARD_FIELDS_ID);
+    if (tapped === null || !formReady.current || formTimed.current || !el) return;
+    formTimed.current = true;
+    const o = new IntersectionObserver(
+      (es) => {
+        if (!es.some((e) => e.isIntersecting)) return;
+        o.disconnect();
+        const app = inAppBrowser();
+        track('unlock_to_form', { unlock_to_form_ms: Math.round(performance.now() - tapped), app, os: platform(), preloaded: mountedAtTap.current }, p.scanId);
+      },
+      { threshold: 0.5 },
+    );
+    o.observe(el);
+  }
+
+  // Preload the payment form as soon as the results page is up (Stripe.js itself starts loading with this module), so an unlock
+  // tap lands on ready fields. Only the iframes: nothing is created on our side or in Stripe until the pay button.
+  useEffect(() => setNear(true), []);
 
   // Their own scrolling or keys after a tap drop the pending re-scroll. These fire before the click of the same gesture.
   useEffect(() => {
@@ -195,7 +220,7 @@ export function PaywallController(p: PaywallProps) {
   useEffect(() => {
     if (!p.openOnLoad) return;
     setNear(true);
-    const t = setTimeout(() => document.getElementById(FORM_ID)?.scrollIntoView({ block: 'start' }), 60);
+    const t = setTimeout(() => (document.getElementById(PAY_STEP_ID) ?? document.getElementById(FORM_ID))?.scrollIntoView({ block: 'start' }), 60);
     return () => clearTimeout(t);
   }, [p.openOnLoad]);
 
@@ -358,13 +383,16 @@ export function PaywallController(p: PaywallProps) {
     track('cta_tap', { cta: 'unlock', from, item }, p.scanId);
     if (tapAt.current === null) {
       tapAt.current = performance.now();
-      mountedAtTap.current = near;
+      mountedAtTap.current = formReady.current;
     }
     if (!formReady.current) reScroll.current = true;
     setNear(true);
     markViewed('cta');
     markOpened();
-    requestAnimationFrame(scrollToForm); // after the tapped item's name is in: that line sits above the form and moves it
+    requestAnimationFrame(() => {
+      scrollToForm(); // after the tapped item's name is in: that line sits above the form and moves it
+      timeUnlockToForm();
+    });
   }
 
   /** The card fields are ready: measured once, and a tap that came too early lands on the finished form. */
@@ -377,6 +405,7 @@ export function PaywallController(p: PaywallProps) {
       reScroll.current = false;
       requestAnimationFrame(scrollToForm);
     }
+    timeUnlockToForm();
   }
 
   function applyOffer(from: string) {
@@ -699,9 +728,11 @@ function InlineCheckout(
               />
             </Elements>
           ) : (
-            // About the height of the finished form, so a tap that lands here lands where the form will be.
-            <div className="flex h-[820px] items-center justify-center text-mute">
-              <Spinner />
+            // The server render, until the page hydrates: the pay step's shape, so nothing jumps when the real one replaces it.
+            <div className="pt-5" aria-busy="true" aria-label="Loading the payment form">
+              <div className="h-[118px] rounded-[3px] border border-line-strong bg-surface-2/30" />
+              <FieldsSkeleton className="mt-4" />
+              <div className="mt-4 h-[60px] rounded-[3px] bg-surface-2 motion-safe:animate-pulse" />
             </div>
           )}
           </div>
@@ -1016,7 +1047,6 @@ function Checkout(p: {
       ref={waiver}
       checked={waived}
       missing={askWaiver && !waived}
-      billing={p.intro ? `${INTRO_PRICE} today, then ${YEARLY_PRICE} from next year. Cancel anytime.` : `${PRICE} today, then ${YEARLY_PRICE}. The price never goes up at renewal.`}
       onSeen={() => {
         track('consent_view', { kind: 'withdrawal', app }, p.scanId);
         trackBehavior('consent_view', { scanId: p.scanId, ab_variant: p.abVariant });
@@ -1052,19 +1082,11 @@ function Checkout(p: {
         </label>
       )}
 
-      {/* In Facebook / Instagram / TikTok: a way out to the real browser. A hint only — everything below still works here. */}
-      <InAppHint scanId={p.scanId} />
-
-      {/* The one line about who takes the payment and what happens after it, directly above every way to pay. */}
-      <p className="mt-5 flex items-center gap-2 text-[13px] leading-snug text-silver">
-        <IconLock size={14} className="shrink-0" /> Secure payment by Stripe · Your report opens right after payment
-      </p>
-
-      {/* Apple Pay or Google Pay: those buttons come first, with the box right above them (it applies to every way to pay).
-          Otherwise the card form comes first, the box sits right above its pay button, and Link follows below as the alternative.
-          Reordered with CSS only, so no Stripe field is ever remounted. */}
-      <div className="flex flex-col">
-      {nativeFirst && <div className="order-1 mt-4">{waiverBox}</div>}
+      {/* The pay step: the consent box first (it applies to every way to pay), then Apple Pay / Google Pay when this browser has
+          them, else straight to the card form and its pay button, with Link below as the alternative. One screen on a 390x844
+          phone, and where every unlock tap scrolls to. Reordered with CSS only, so no Stripe field is ever remounted. */}
+      <div id={PAY_STEP_ID} className="flex scroll-mt-[64px] flex-col">
+      <div className="order-0 mt-4">{waiverBox}</div>
 
       <div ref={express} className={`scroll-mt-20 ${nativeFirst ? 'order-2 mt-4' : 'order-6'}`}>
         <ExpressCheckoutElement
@@ -1148,7 +1170,10 @@ function Checkout(p: {
               </button>
             </p>
           )}
-          <div ref={fields} className={cardReady ? undefined : 'min-h-[240px]'}>
+          <div ref={fields} id={CARD_FIELDS_ID} className="relative">
+          {/* Drawn at once, while Stripe mounts its fields underneath (invisible, but laid out, so they load and measure normally). */}
+          {!cardReady && <FieldsSkeleton />}
+          <div className={cardReady ? undefined : 'pointer-events-none absolute inset-x-0 top-0 opacity-0'} aria-hidden={!cardReady || undefined}>
           {/* Email is ours, and a billing address is only asked for when the payment can't work without it. Wallets and Link have their own buttons above.
               Stripe's own renewal sentence for cards is off: it would sit above the button, and <Terms> below says it in full.
               Keyed by cardKey: "Try a different card" mounts a fresh, empty one. */}
@@ -1162,6 +1187,7 @@ function Checkout(p: {
             }}
             onLoadError={(e) => p.onLoadFailed(e.error?.message)}
           />
+          </div>
           </div>
 
           {/* What went wrong, right above the pay button where the eye and thumb are, with the way out next to it. */}
@@ -1188,8 +1214,6 @@ function Checkout(p: {
             </div>
           )}
 
-          {!nativeFirst && <div className="mt-4">{waiverBox}</div>}
-
           <button
             ref={payButton}
             onClick={() => {
@@ -1207,6 +1231,8 @@ function Checkout(p: {
           {withDeepRead && <p className="mt-2 text-[13px] leading-relaxed text-mute">{DEEP_READ_TERMS}</p>}
         </div>
       </div>
+      {/* In Facebook / Instagram / TikTok: a small way out to the real browser, below the form. Never in front of it. */}
+      <InAppHint scanId={p.scanId} />
       <p className="mt-3 text-[13px] leading-relaxed text-mute">{isEmail(p.name) ? 'Any card or wallet works. Only unlock a report for an email address that is yours.' : 'Any card or wallet works. Only unlock a report about yourself.'}</p>
     </div>
   );
@@ -1220,7 +1246,7 @@ const KEEP_PARAMS = /^(utm_[a-z]+|intent)$/;
 /**
  * Inside Facebook / Instagram / TikTok: Apple Pay, Google Pay and saved cards often don't work there. Offers the real browser,
  * with a signed link (api/scans/[id]/handoff → /r/<token>) because that browser has none of this one's cookies and a plain
- * results link would not open there. Only a hint: it never covers or replaces the payment form below it.
+ * results link would not open there. Only a small link under the form: it never covers, precedes or replaces it.
  */
 function InAppHint({ scanId }: { scanId: string }) {
   // Read after mount: the server render has no user agent, and the first client render must match it.
@@ -1301,31 +1327,23 @@ function InAppHint({ scanId }: { scanId: string }) {
     }
   }
 
+  // One small line under the form: card payment works here, so the way out is secondary and never in front of the fields.
   return (
-    <div className="mt-5 rounded-[3px] border border-line-strong bg-surface-2 px-4 py-3.5" role="note">
-      <p className="text-[15px] font-semibold leading-snug text-ink">Paying is easier in {browser}</p>
-      <p className="mt-1 text-[13px] leading-snug text-silver">In-app browsers often block Apple Pay, Google Pay and saved cards. Your scan results carry over.</p>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+    <div className="mt-4 text-[13px] leading-snug text-mute" role="note">
+      <p className="flex flex-wrap items-center gap-x-1">
+        <span>Prefer {browser}?</span>
         {openHref && (
-          <a href={openHref} onClick={() => clicked('open')} className="btn-ghost min-h-11! w-auto! px-4! text-[14px]! font-medium text-ink!">
+          <a href={openHref} onClick={() => clicked('open')} className="inline-flex min-h-11 items-center px-1 text-silver underline underline-offset-2 hover:text-ink">
             Open in {browser}
           </a>
         )}
-        <button
-          type="button"
-          onClick={copy}
-          disabled={!target}
-          className={`${openHref ? 'h-11 px-2 underline underline-offset-2' : 'btn-ghost min-h-11! w-auto! px-4!'} text-[14px] font-medium text-ink disabled:opacity-50`}
-        >
+        {openHref && <span aria-hidden>·</span>}
+        <button type="button" onClick={copy} disabled={!target} className="inline-flex min-h-11 items-center px-1 text-silver underline underline-offset-2 hover:text-ink disabled:opacity-50">
           Copy link
         </button>
-      </div>
-      <p className="mt-2 text-[12px] leading-snug text-mute" aria-live="polite">
-        {copied === 'ok'
-          ? `Copied — paste in ${browser}.`
-          : copied === 'failed'
-            ? `Couldn’t copy here. Pay below — card payment works in this browser too.`
-            : `Or copy the link and paste it in ${browser}. You can also just pay below.`}
+      </p>
+      <p className="text-[12px]" aria-live="polite">
+        {copied === 'ok' ? `Copied — paste in ${browser}.` : copied === 'failed' ? 'Couldn’t copy here. Card payment above works in this browser too.' : null}
       </p>
     </div>
   );
@@ -1356,10 +1374,11 @@ function OrderSummary({ deepRead, intro }: { deepRead: boolean; intro: boolean }
 }
 
 /**
- * The required withdrawal box: its own tick, never pre-ticked, right above the pay button(s) because it applies to every way
- * to pay. One plain billing sentence first, then the box; the whole row is a large tap target with a clearly drawn square.
+ * The consent step, directly above the card form: the required withdrawal box (its own tick, never pre-ticked; the whole row is
+ * a large tap target with a clearly drawn square) and one trust line. The price and renewal terms sit on and under the pay button,
+ * on the same screen.
  */
-function Waiver({ ref, checked, missing, billing, onSeen, onChange }: { ref: React.Ref<HTMLInputElement>; checked: boolean; missing: boolean; /** what is charged, in one sentence */ billing: string; /** first time on screen */ onSeen: () => void; onChange: (on: boolean) => void }) {
+function Waiver({ ref, checked, missing, onSeen, onChange }: { ref: React.Ref<HTMLInputElement>; checked: boolean; missing: boolean; /** first time on screen */ onSeen: () => void; onChange: (on: boolean) => void }) {
   const hint = useId();
   const box = useRef<HTMLDivElement>(null);
   const seen = useRef(false);
@@ -1378,7 +1397,6 @@ function Waiver({ ref, checked, missing, billing, onSeen, onChange }: { ref: Rea
   }, []);
   return (
     <div ref={box}>
-    <p className="mb-2.5 text-[14px] leading-snug text-silver">{billing}</p>
     {/* The whole box is the tap target. Highlighted, with the prompt right under the tick, when a pay button was tapped without it. */}
     <div className={`scroll-my-24 rounded-[3px] border transition-colors ${missing ? 'border-warn-ink bg-warn/10 ring-2 ring-warn-ink/40' : checked ? 'border-ink/50 bg-surface-2/60' : 'border-line-strong bg-surface-2/30'}`}>
       <label className="flex min-h-16 cursor-pointer items-center gap-4 px-4 py-3.5 text-[15px] leading-snug text-ink">
@@ -1402,7 +1420,26 @@ function Waiver({ ref, checked, missing, billing, onSeen, onChange }: { ref: Rea
           ↑ Tick this box first, then tap pay again. Nothing has been charged.
         </p>
       )}
+      <p className="flex items-center gap-2 border-t border-line px-4 py-2.5 text-[13px] leading-snug text-silver">
+        <IconLock size={14} className="shrink-0" /> {TRUST_LINE}
+      </p>
     </div>
+    </div>
+  );
+}
+
+/** Card number, expiry and CVC, country: the shape of Stripe's card fields while they mount. */
+function FieldsSkeleton({ className = '' }: { className?: string }) {
+  const field = 'mt-2 h-[44px] rounded-[3px] border border-line-strong bg-surface-2/40 motion-safe:animate-pulse';
+  const label = 'h-3.5 w-24 rounded-sm bg-surface-2';
+  return (
+    <div className={`grid gap-3 pb-1 ${className}`} aria-hidden>
+      <div><div className={label} /><div className={field} /></div>
+      <div className="grid grid-cols-2 gap-3">
+        <div><div className={label} /><div className={field} /></div>
+        <div><div className={label} /><div className={field} /></div>
+      </div>
+      <div><div className={label} /><div className={field} /></div>
     </div>
   );
 }
