@@ -12,6 +12,12 @@ const TONE = {
   low: { arc: 'var(--color-positive)', text: 'var(--color-positive-ink)' },
 };
 const tone = (score: number) => TONE[severity(score)];
+/**
+ * The unpaid results hero: a low score there is not an all-clear (people-search sites are still unchecked, "Not ruled out"),
+ * so it is set in silver instead of the "protected" green.
+ */
+const UNCHECKED_LOW = { arc: 'var(--color-silver)', text: 'var(--color-ink)' };
+const heroTone = (score: number) => (severity(score) === 'low' ? UNCHECKED_LOW : tone(score));
 
 function Arc({ score, width }: { score: number; width: number }) {
   const d = arcPath(100, 100, 84, 270);
@@ -37,7 +43,7 @@ function Count({ score, className }: { score: number; className: string }) {
 
 /** The results hero: the score as the largest thing on the page, over a hairline scale. Printed as is: no count-up that could be caught at 0. */
 export function ScoreFigure({ score, status, compact = false }: { score: number; status: React.ReactNode; /** smaller on a phone, so the counts, headline and unlock button fit the first screen */ compact?: boolean }) {
-  const t = tone(score);
+  const t = heroTone(score);
   return (
     <div>
       <p className="flex items-end gap-3 lg:gap-5">

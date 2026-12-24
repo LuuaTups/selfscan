@@ -100,10 +100,17 @@ export function partsLine(parts: Part[], max = 3): string {
   return words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} & ${words[words.length - 1]}`;
 }
 
-/** The main unlock button's words. 'curiosity' names what is sealed; with nothing matched both arms read the same. */
+/**
+ * The main unlock button's words. 'curiosity' names what is sealed; with nothing matched both arms read the same.
+ * Kept to two lines on a 390px phone together with the price: up to two kinds are named, three or more become one count
+ * ("Reveal all 9 matches"), the same items the headline names.
+ */
 export function unlockLabel(t: Tally, variant: CopyVariant): string {
   const parts = matchedParts(t);
-  return variant === 'curiosity' && parts.length ? `Reveal ${partsLine(parts)}` : 'Unlock full report';
+  if (variant !== 'curiosity' || !parts.length) return 'Unlock full report';
+  if (parts.length <= 2) return `Reveal ${partsLine(parts)}`;
+  const n = parts.reduce((a, x) => a + x.n, 0);
+  return `Reveal all ${n}${parts.some((x) => x.plus) ? '+' : ''} matches`;
 }
 
 /** Headline and line at the top. `breachChecked`: the breach index answered, so "in none" is a real answer. */

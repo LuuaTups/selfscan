@@ -5,7 +5,37 @@ export const FORM_ID = 'checkout-form';
 
 /** Any "unlock" tap. The checkout answers it (Paywall.tsx): loads the payment form, names the item and scrolls to the form. */
 export const OPEN_EVENT = 'open-paywall';
-export type OpenDetail = { label?: string; from?: string; /** the sender has already reported this tap */ tracked?: boolean };
+export type OpenDetail = {
+  label?: string;
+  from?: string;
+  /** the sender has already reported this tap */
+  tracked?: boolean;
+  /** they tapped the first-year offer itself (ExitIntent.tsx): applied only when the checkout really has it */
+  applyOffer?: boolean;
+};
+
+/** ExitIntent.tsx → Paywall.tsx: the leave reminder is on screen (detail: its trigger). The checkout may ask whether the first-year offer is open. */
+export const EXIT_EVENT = 'mirror-exit-intent';
+/** Paywall.tsx → ExitIntent.tsx: the server confirmed the first-year offer for this scan, so the reminder may name it. */
+export const OFFER_EVENT = 'mirror-offer-open';
+
+/** The leave reminder and the checkout's own offer sheet share one "already shown" mark, so they never stack. Per tab session. */
+const EXIT_SHOWN_KEY = 'mirror_exit_shown';
+let exitShownHere = false;
+export function exitShown(): boolean {
+  if (exitShownHere) return true;
+  try {
+    return sessionStorage.getItem(EXIT_SHOWN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+export function markExitShown() {
+  exitShownHere = true;
+  try {
+    sessionStorage.setItem(EXIT_SHOWN_KEY, '1');
+  } catch {}
+}
 
 /** True when the checkout took it. */
 export const openCheckout = (detail: OpenDetail) => !window.dispatchEvent(new CustomEvent<OpenDetail>(OPEN_EVENT, { detail, cancelable: true }));

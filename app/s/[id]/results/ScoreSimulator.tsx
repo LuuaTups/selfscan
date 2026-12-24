@@ -1,7 +1,7 @@
 import { severity } from '@/lib/scoring';
 import type { RemovalPlan } from '@/lib/view';
 
-const TONE = { high: 'text-danger-ink', medium: 'text-warn-ink', low: 'text-positive-ink' } as const;
+const TONE = { high: 'text-danger-ink', medium: 'text-warn-ink', low: 'text-ink' } as const; // unpaid: a low score is not an all-clear
 
 /** Only the two scores: the plan's rows name sources, and those stay on the server. */
 export type ScorePlan = Pick<RemovalPlan, 'now' | 'after'>;

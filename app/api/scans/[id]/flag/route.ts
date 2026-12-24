@@ -9,8 +9,11 @@ import { first50Available } from '@/lib/stripe';
 const DOWNSELL_AFTER_S = 40;
 /** This look at the checkout gets it as the last chance. Later ones don't, so it really is the last. */
 const LAST_CHANCE_VIEW = 3;
+/** Why the page asks for the offer early ('abandon'): they looked at the checkout and then left it. Phones never send a mouse exit. */
+const ABANDON_TRIGGERS = new Set(['checkout_dismiss', 'wallet_cancel', 'tab_return', 'back', 'mouse']);
 
 // Marks funnel moments: 'paywall' (a look at the checkout, once per page view), 'downsell' (the 40 seconds are up: may the offer be shown?),
+// 'abandon' (they looked at the checkout and left it, or closed a wallet sheet: the same offer without the 40 seconds, still once per scan),
 // 'checkout_open' (they started to pay: the abandoned-checkout email counts from here), 'concern' (why they're checking: no longer asked, still accepted from tabs opened before that).
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -45,6 +48,16 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     );
     if (!won) return NextResponse.json({ ok: true });
     await track('downsell_shown', ids, { kind: 'first_year' });
+    return NextResponse.json({ ok: true, offer: 'first_year' });
+  } else if (flag === 'abandon' && typeof value === 'string' && ABANDON_TRIGGERS.has(value)) {
+    if (!(await offerOpen())) return NextResponse.json({ ok: true });
+    // Only after a real look at the checkout, and once per scan whichever way asks first (the 40-second one included).
+    const won = await q1(
+      `update scans set downsell_shown_at = now() where id = $1 and downsell_shown_at is null and paywall_viewed_at is not null returning id`,
+      [id],
+    );
+    if (!won) return NextResponse.json({ ok: true });
+    await track('downsell_shown', ids, { kind: 'first_year', trigger: value });
     return NextResponse.json({ ok: true, offer: 'first_year' });
   } else if (flag === 'checkout_open') {
     await q('update scans set checkout_opened_at = now() where id = $1', [id]);

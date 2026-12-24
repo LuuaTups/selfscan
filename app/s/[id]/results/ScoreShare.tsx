@@ -4,8 +4,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { track } from '@/components/track';
 import { Spinner } from '@/components/ui';
 
-const TONE = { high: 'text-danger-ink', medium: 'text-warn-ink', low: 'text-positive-ink' } as const;
-const FILL = { high: 'bg-danger', medium: 'bg-warn-ink', low: 'bg-positive' } as const;
+const TONE = { high: 'text-danger-ink', medium: 'text-warn-ink', low: 'text-ink' } as const; // unpaid: a low score is not an all-clear
+const FILL = { high: 'bg-danger', medium: 'bg-warn-ink', low: 'bg-silver' } as const;
 
 /**
  * "Share your privacy score": a quiet, secondary block under the paywall and the leak alerts, never above the unlock. The link

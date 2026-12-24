@@ -6,7 +6,7 @@ import { track } from '@/lib/track';
 const ALLOWED = new Set([
   'screen_view', 'cta_tap', 'share', 'share_fail', 'signin_tap',
   'concern',
-  'paywall_plan', 'paywall_bump', 'consent_tick', 'wallets', 'card_open', 'checkout_error', 'pay_other_method',
+  'paywall_plan', 'paywall_bump', 'consent_view', 'consent_tick', 'wallets', 'card_open', 'checkout_error', 'pay_other_method',
   'pay_retry_new_card', 'checkout_3ds_incomplete', 'waiver_prompt',
   'inapp_detected', 'inapp_open_browser_click',
   'checkout_ready', 'checkout_load_error',

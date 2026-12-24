@@ -34,7 +34,8 @@ export function Favicon({ domain, size = 20 }: { domain: string; size?: number }
       ref={(el) => {
         if (el?.complete && !el.naturalWidth) setFailed(true);
       }}
-      src={`https://icons.duckduckgo.com/ip3/${domain}.ico`}
+      // Same-origin proxy: it answers 200 with a letter mark where DuckDuckGo would 404 (nuwber.com), so no console errors.
+      src={`/api/favicon/${encodeURIComponent(domain)}`}
       alt=""
       width={size}
       height={size}

@@ -14,7 +14,7 @@ import { paymentFailure } from '@/lib/declines';
 import { severity } from '@/lib/scoring';
 import { isEmail } from '@/lib/target';
 import { adEvent } from '@/components/Ads';
-import { CHECKOUT_ID, FORM_ID, OPEN_EVENT, dropBackGuard, isPaying, openCheckout, setPaying, type OpenDetail } from '@/lib/unlock';
+import { CHECKOUT_ID, EXIT_EVENT, FORM_ID, OFFER_EVENT, OPEN_EVENT, dropBackGuard, exitShown, isPaying, markExitShown, openCheckout, setPaying, type OpenDetail } from '@/lib/unlock';
 import { ExpiryCountdown, useTimeLeft } from './ExpiryCountdown';
 import { ScoreSimulator, type ScorePlan } from './ScoreSimulator';
 import { WhyNow } from './WhyNow';
@@ -60,10 +60,16 @@ function platform(): Os {
 /** Apple and Google Pay are only promised where the browser offers them. */
 type Wallet = 'apple' | 'google' | 'card';
 const WALLET_LABEL: Record<Wallet, string> = { apple: 'Apple Pay', google: 'Google Pay', card: 'Secure card' };
-const SCORE_INK = { high: 'text-danger-ink', medium: 'text-warn-ink', low: 'text-positive-ink' } as const;
+/** Unpaid: a low score is not an all-clear (sites still unchecked), so silver, never the "protected" green. */
+const SCORE_INK = { high: 'text-danger-ink', medium: 'text-warn-ink', low: 'text-ink' } as const;
 
-/** The FIRST50 offer: 40 seconds after the first look at the checkout, or as the last chance on the third. The server decides (api/scans/[id]/flag). */
+/**
+ * The FIRST50 offer: 40 seconds after the first look at the checkout, as the last chance on the third, or right away when they
+ * leave the checkout without paying (Abandon). The server decides, once per scan (api/scans/[id]/flag).
+ */
 type Offer = 'first_year' | 'last_chance';
+/** How they left the checkout. Phones never send the desktop mouse exit, so these are what reach them. */
+type Abandon = 'checkout_dismiss' | 'wallet_cancel' | 'tab_return' | 'back' | 'mouse';
 
 export type PaywallProps = {
   scanId: string;
@@ -132,6 +138,14 @@ export function PaywallController(p: PaywallProps) {
   /** When the offer may be asked for (Date.now()). */
   const [offerAt, setOfferAt] = useState<number | null>(null);
   const opened = useRef(false);
+  /** The offer sheet over the page, for someone who left the checkout. Once per scan. */
+  const [nudge, setNudge] = useState<Abandon | null>(null);
+  /** Asked the server about leaving once on this page view (it answers at most once per scan anyway). */
+  const askedAbandon = useRef(false);
+  /** The checkout was on screen after they started to pay: scrolling away from it from here is leaving it. */
+  const openInView = useRef(false);
+  /** The tab was hidden while the checkout was open and nothing was being paid. */
+  const leftTab = useRef(false);
   const router = useRouter();
   /** First unlock tap (performance.now()), and whether the form was already mounted then. */
   const tapAt = useRef<number | null>(null);
@@ -211,8 +225,8 @@ export function PaywallController(p: PaywallProps) {
     });
   }
 
-  const flag = (name: 'paywall' | 'downsell' | 'checkout_open'): Promise<{ offer?: Offer; offerInMs?: number } | null> =>
-    fetch(`/api/scans/${p.scanId}/flag`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flag: name }), keepalive: true })
+  const flag = (name: 'paywall' | 'downsell' | 'checkout_open' | 'abandon', value?: string): Promise<{ offer?: Offer; offerInMs?: number } | null> =>
+    fetch(`/api/scans/${p.scanId}/flag`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flag: name, value }), keepalive: true })
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
 
@@ -240,6 +254,84 @@ export function PaywallController(p: PaywallProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offerAt, offer, inView]);
 
+  /**
+   * They looked at the checkout and left it without paying. Shows the first-year offer once per scan, only when the server
+   * confirms it (FIRST50 still open, nothing bought). `sheet`: put it on screen over the page; the leave reminder (ExitIntent)
+   * shows it in its own dialog instead.
+   */
+  function abandon(trigger: Abandon, sheet = true) {
+    if (!p.canPay || !viewed.current || intro || isPaying()) return;
+    const k = `mirror_once_offer_nudge_${p.scanId}`;
+    const nudged = () => {
+      try {
+        return !!localStorage.getItem(k);
+      } catch {
+        return false;
+      }
+    };
+    const show = () => {
+      if (!sheet || nudged() || exitShown() || isPaying()) return;
+      try {
+        localStorage.setItem(k, '1');
+      } catch {}
+      markExitShown(); // the leave reminder doesn't follow it
+      setNudge(trigger);
+      track('exit_offer_shown', { trigger, offer: 'first_year' }, p.scanId);
+      trackBehavior('exit_intent_shown', { scanId: p.scanId, trigger, offer: 'first_year' });
+    };
+    if (offer) {
+      // Already offered in the form (the 40 seconds), but they left without taking it: one reminder, no new offer.
+      if (offer === 'first_year') show();
+      return;
+    }
+    if (askedAbandon.current) return;
+    askedAbandon.current = true;
+    void flag('abandon', trigger).then((r) => {
+      if (r?.offer !== 'first_year') return;
+      setOfferAt(null);
+      setOffer('first_year');
+      window.dispatchEvent(new CustomEvent(OFFER_EVENT));
+      show();
+    });
+  }
+
+  // Leaving the checkout on a phone: scrolling away from it after they started to pay.
+  useEffect(() => {
+    if (inView) {
+      if (opened.current) openInView.current = true;
+      return;
+    }
+    if (!openInView.current) return;
+    openInView.current = false;
+    abandon('checkout_dismiss');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inView]);
+
+  // Leaving the tab during the checkout (another app, the card in a banking app, a price comparison) and coming back.
+  useEffect(() => {
+    const vis = () => {
+      if (document.visibilityState === 'hidden') {
+        if ((opened.current || viewed.current) && !isPaying()) leftTab.current = true;
+      } else if (leftTab.current) {
+        leftTab.current = false;
+        abandon('tab_return');
+      }
+    };
+    document.addEventListener('visibilitychange', vis);
+    return () => document.removeEventListener('visibilitychange', vis);
+  });
+
+  // The leave reminder is up (Back on a phone, the pointer leaving on a desktop): it may name the offer.
+  useEffect(() => {
+    const h = (e: Event) => {
+      const trigger = (e as CustomEvent<Abandon>).detail;
+      if (offer === 'first_year' && !intro) window.dispatchEvent(new CustomEvent(OFFER_EVENT));
+      else abandon(trigger === 'mouse' ? 'mouse' : 'back', false);
+    };
+    window.addEventListener(EXIT_EVENT, h);
+    return () => window.removeEventListener(EXIT_EVENT, h);
+  });
+
   useEffect(() => {
     if (!inView || !active) return;
     const t = setTimeout(() => markViewed('scroll'), 1000);
@@ -254,6 +346,7 @@ export function PaywallController(p: PaywallProps) {
       const l = d?.label ?? null;
       setLabel(l);
       const from = d?.from ?? (l ? 'item' : 'inline');
+      if (d?.applyOffer && offer && !intro) applyOffer(from);
       if (!d?.tracked) trackBehavior('unlock_cta_clicked', { scanId: p.scanId, surface: from }); // the sealed items and the floating button report their own
       goToCheckout(from, l);
     };
@@ -286,7 +379,26 @@ export function PaywallController(p: PaywallProps) {
     }
   }
 
+  function applyOffer(from: string) {
+    track('cta_tap', { cta: 'downsell_apply', kind: offer, from }, p.scanId);
+    setIntro(true);
+  }
+
   return (
+    <>
+    {nudge && offer === 'first_year' && !intro && (
+      <OfferSheet
+        onApply={() => {
+          setNudge(null);
+          applyOffer(`nudge_${nudge}`);
+          goToCheckout('offer_sheet');
+        }}
+        onClose={() => {
+          track('cta_tap', { cta: 'downsell_dismiss', from: nudge }, p.scanId);
+          setNudge(null);
+        }}
+      />
+    )}
     <InlineCheckout
       {...p}
       ref={section}
@@ -294,10 +406,9 @@ export function PaywallController(p: PaywallProps) {
       label={label}
       offer={offer}
       intro={intro}
-      onApply={() => {
-        track('cta_tap', { cta: 'downsell_apply', kind: offer }, p.scanId);
-        setIntro(true);
-      }}
+      onApply={() => applyOffer('form')}
+      // After the closed sheet has stopped counting as a running payment (setPaying runs after the render).
+      onWalletCancel={() => setTimeout(() => abandon('wallet_cancel'), 400)}
       onOfferGone={() => {
         setIntro(false);
         setOffer(null);
@@ -306,6 +417,37 @@ export function PaywallController(p: PaywallProps) {
       onFormReady={onFormReady}
       onFinish={(url) => void dropBackGuard().then(() => router.replace(url))}
     />
+    </>
+  );
+}
+
+/**
+ * The first-year offer for someone who left the checkout: a small sheet at the bottom, over the page. Says what today costs
+ * and what every renewal costs. No timer, no "only N left". Applies only when tapped.
+ */
+function OfferSheet({ onApply, onClose }: { onApply: () => void; onClose: () => void }) {
+  const primary = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    primary.current?.focus({ preventScroll: true });
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 sm:items-center" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal aria-labelledby="offer-title" className="animate-sheet safe-bottom w-full max-w-md border-t border-line-strong bg-surface px-5 pt-6 sm:rounded-3xl sm:border sm:px-7">
+        <h2 id="offer-title" className="font-display text-[30px] leading-[1.08] text-balance">
+          First year <span className="num">{INTRO_PRICE}</span> instead of <span className="num">{PRICE}</span>
+        </h2>
+        <p className="mt-2 text-[15px] leading-snug text-silver">Renews at {YEARLY_PRICE} after the first year. Cancel anytime from your account page.</p>
+        <button ref={primary} type="button" onClick={onApply} className="btn-primary btn-danger mt-5">
+          <IconLock size={16} /> Use {INTRO_PRICE} first year
+        </button>
+        <button type="button" onClick={onClose} className="mb-1 mt-1 min-h-11 w-full py-3 text-sm text-mute underline underline-offset-2">
+          Not now
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -349,6 +491,8 @@ function InlineCheckout(
     onApply: () => void;
     /** The server couldn't honour it: back to the flat price. */
     onOfferGone: () => void;
+    /** They closed the Apple Pay / Google Pay sheet without paying. */
+    onWalletCancel: () => void;
     onOpened: () => void;
     onFormReady: () => void;
     onFinish: (url: string) => void;
@@ -500,13 +644,14 @@ function InlineCheckout(
             <ul className="mt-6 grid gap-3 text-[16px] leading-snug text-ink">
               {checklist.map((v) => (
                 <li key={v} className="flex gap-2.5">
-                  <IconCheck size={17} className="mt-[3px] shrink-0 text-positive-ink" /> <span className="min-w-0">{v}</span>
+                  <IconCheck size={17} className="mt-[3px] shrink-0 text-silver" /> <span className="min-w-0">{v}</span>
                 </li>
               ))}
             </ul>
 
-            {/* 5. Trust row. Apple Pay is swapped out once we know this browser doesn't offer it. Stripe is named once, above the pay buttons. */}
-            <p className="mt-7 border-t border-line pt-4 text-[14px] leading-snug text-silver">{[WALLET_LABEL[wallet ?? 'apple'], 'Cancel anytime'].join(' · ')}</p>
+            {/* 5. Trust row. Apple Pay / Google Pay only once Stripe says this browser really offers it (never on desktop Chrome
+                without a wallet): until then, and without one, "Secure card". Stripe is named once, above the pay buttons. */}
+            <p className="mt-7 border-t border-line pt-4 text-[14px] leading-snug text-silver">{[WALLET_LABEL[wallet ?? 'card'], 'Cancel anytime'].join(' · ')}</p>
 
             {/* 6. Why now: the last thing read before the payment form on a phone. */}
             <WhyNow className="mt-5" />
@@ -545,6 +690,7 @@ function InlineCheckout(
                 intro={p.intro}
                 abVariant={p.abVariant}
                 onOfferGone={p.onOfferGone}
+                onWalletCancel={p.onWalletCancel}
                 onOpened={p.onOpened}
                 onWallet={setWallet}
                 onReady={onFormReady}
@@ -589,12 +735,12 @@ function FirstYearOffer({ offer, applied, expiresAt, onApply }: { offer: Offer; 
   const expiry = left ? ` — report expires in ${Math.ceil(left / 3_600_000)}h.` : '.';
   return (
     <section aria-label="First-year offer" className="sheet-row" aria-live="polite">
-      <p className="font-display text-[28px] leading-tight text-positive">{offer === 'last_chance' ? `Last chance: ${INTRO_PRICE}${expiry}` : `First year ${INTRO_PRICE}`}</p>
+      <p className="font-display text-[28px] leading-tight text-ink">{offer === 'last_chance' ? `Last chance: ${INTRO_PRICE}${expiry}` : `First year ${INTRO_PRICE}`}</p>
       <p className="mt-1.5 text-[14px] leading-snug text-silver">
         {INTRO_PRICE} today instead of {PRICE}. Renews at {YEARLY_PRICE} after the first year, until you cancel.
       </p>
       {applied ? (
-        <p className="mt-2 flex min-h-11 items-center gap-2 text-[14px] font-medium text-positive-ink">
+        <p className="mt-2 flex min-h-11 items-center gap-2 text-[14px] font-medium text-ink">
           <IconCheck size={16} className="shrink-0" /> Applied to the price below
         </p>
       ) : (
@@ -628,6 +774,7 @@ function Checkout(p: {
   intro: boolean;
   abVariant: 'control' | 'curiosity';
   onOfferGone: () => void;
+  onWalletCancel: () => void;
   /** They started to pay. */
   onOpened: () => void;
   /** Tells the trust row what this browser can pay with. */
@@ -869,10 +1016,16 @@ function Checkout(p: {
       ref={waiver}
       checked={waived}
       missing={askWaiver && !waived}
+      billing={p.intro ? `${INTRO_PRICE} today, then ${YEARLY_PRICE} from next year. Cancel anytime.` : `${PRICE} today, then ${YEARLY_PRICE}. The price never goes up at renewal.`}
+      onSeen={() => {
+        track('consent_view', { kind: 'withdrawal', app }, p.scanId);
+        trackBehavior('consent_view', { scanId: p.scanId, ab_variant: p.abVariant });
+      }}
       onChange={(on) => {
         setWaived(on);
         if (on) setAskWaiver(false);
         track('consent_tick', { kind: 'withdrawal', on }, p.scanId);
+        trackBehavior('consent_tick', { scanId: p.scanId, on, ab_variant: p.abVariant });
       }}
     />
   );
@@ -946,7 +1099,10 @@ function Checkout(p: {
             trackBehavior('unlock_cta_clicked', { scanId: p.scanId, surface: 'wallet_button', ab_variant: p.abVariant });
             resolve({ applePay: applePayYearly(p.terms, p.intro) });
           }}
-          onCancel={() => setSheet(false)}
+          onCancel={() => {
+            setSheet(false);
+            p.onWalletCancel();
+          }}
           onConfirm={async (event) => {
             const ok = await pay({ walletEmail: event.billingDetails?.email ?? '' });
             if (ok !== true) event.paymentFailed({ reason: 'fail' });
@@ -985,7 +1141,7 @@ function Checkout(p: {
             </div>
           ) : (
             <p className="mb-3 flex min-h-11 items-center gap-2.5">
-              <IconCheck size={14} className="shrink-0 text-positive-ink" />
+              <IconCheck size={14} className="shrink-0 text-silver" />
               <span className="num min-w-0 flex-1 truncate text-[14px] text-silver">{p.email}</span>
               <button type="button" onClick={() => setEditEmail(true)} className="h-11 shrink-0 pl-3 text-[14px] text-mute underline underline-offset-2 hover:text-ink">
                 Change
@@ -1199,33 +1355,54 @@ function OrderSummary({ deepRead, intro }: { deepRead: boolean; intro: boolean }
   );
 }
 
-/** The required withdrawal box: its own tick, never pre-ticked, above every way to pay because it applies to all of them. */
-function Waiver({ ref, checked, missing, onChange }: { ref: React.Ref<HTMLInputElement>; checked: boolean; missing: boolean; onChange: (on: boolean) => void }) {
+/**
+ * The required withdrawal box: its own tick, never pre-ticked, right above the pay button(s) because it applies to every way
+ * to pay. One plain billing sentence first, then the box; the whole row is a large tap target with a clearly drawn square.
+ */
+function Waiver({ ref, checked, missing, billing, onSeen, onChange }: { ref: React.Ref<HTMLInputElement>; checked: boolean; missing: boolean; /** what is charged, in one sentence */ billing: string; /** first time on screen */ onSeen: () => void; onChange: (on: boolean) => void }) {
   const hint = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const seen = useRef(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || seen.current) return;
+    const o = new IntersectionObserver((es) => {
+      if (!es.some((e) => e.isIntersecting) || seen.current) return;
+      seen.current = true;
+      o.disconnect();
+      onSeen();
+    }, { threshold: 0.6 });
+    o.observe(el);
+    return () => o.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
-    // The whole box is the tap target. Highlighted, with the prompt right under the tick, when a pay button was tapped without it.
-    <div className={`scroll-my-24 rounded-[3px] border transition-colors ${missing ? 'border-warn-ink bg-warn/10 ring-2 ring-warn-ink/40' : checked ? 'border-line-strong bg-surface-2/40' : 'border-line-strong'}`}>
-      <label className="flex min-h-14 cursor-pointer items-start gap-3.5 px-3.5 py-3.5 text-[15px] leading-snug text-ink">
-        <input
-          ref={ref}
-          type="checkbox"
-          required
-          checked={checked}
-          onChange={(e) => onChange(e.target.checked)}
-          aria-invalid={missing}
-          aria-describedby={missing ? hint : undefined}
-          className="mt-px h-6 w-6 shrink-0 cursor-pointer accent-ink"
-        />
-        <span className="min-w-0">
-          <span className="mb-1 block text-[12px] uppercase tracking-[0.08em] text-mute">Required to pay</span>
-          {WITHDRAWAL_WAIVER}
+    <div ref={box}>
+    <p className="mb-2.5 text-[14px] leading-snug text-silver">{billing}</p>
+    {/* The whole box is the tap target. Highlighted, with the prompt right under the tick, when a pay button was tapped without it. */}
+    <div className={`scroll-my-24 rounded-[3px] border transition-colors ${missing ? 'border-warn-ink bg-warn/10 ring-2 ring-warn-ink/40' : checked ? 'border-ink/50 bg-surface-2/60' : 'border-line-strong bg-surface-2/30'}`}>
+      <label className="flex min-h-16 cursor-pointer items-center gap-4 px-4 py-3.5 text-[15px] leading-snug text-ink">
+        <span className="relative flex h-8 w-8 shrink-0 items-center justify-center">
+          <input
+            ref={ref}
+            type="checkbox"
+            required
+            checked={checked}
+            onChange={(e) => onChange(e.target.checked)}
+            aria-invalid={missing}
+            aria-describedby={missing ? hint : undefined}
+            className="peer absolute inset-0 h-8 w-8 cursor-pointer appearance-none rounded-[4px] border-2 border-silver bg-bg transition-colors checked:border-ink checked:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          />
+          <IconCheck size={22} className="pointer-events-none relative text-accent-ink opacity-0 peer-checked:opacity-100" />
         </span>
+        <span className="min-w-0">{WITHDRAWAL_WAIVER}</span>
       </label>
       {missing && (
-        <p id={hint} role="alert" className="px-3.5 pb-3.5 pl-[52px] text-[14px] font-medium leading-snug text-warn-ink">
+        <p id={hint} role="alert" className="px-4 pb-3.5 pl-16 text-[14px] font-medium leading-snug text-warn-ink">
           ↑ Tick this box first, then tap pay again. Nothing has been charged.
         </p>
       )}
+    </div>
     </div>
   );
 }

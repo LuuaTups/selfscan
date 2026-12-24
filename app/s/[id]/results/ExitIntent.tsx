@@ -2,29 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { track } from '@/components/track';
+import { trackBehavior } from '@/lib/analytics-client';
+import { FIRST50, YEARLY, YEARLY_PRICE, money } from '@/lib/config';
 import { REPORT_TTL_HOURS } from '@/lib/expiry';
-import { BACK_GUARD, FORM_ID, isPaying, onBackGuard, openCheckout } from '@/lib/unlock';
+import { BACK_GUARD, EXIT_EVENT, FORM_ID, OFFER_EVENT, exitShown as alreadyShown, isPaying, markExitShown as markShown, onBackGuard, openCheckout } from '@/lib/unlock';
 import { ExpiryCountdown, useTimeLeft } from './ExpiryCountdown';
 
-const SHOWN_KEY = 'mirror_exit_shown';
-/** For browsers that block storage: then once per page load. */
-let shownHere = false;
-
-function alreadyShown(): boolean {
-  if (shownHere) return true;
-  try {
-    return sessionStorage.getItem(SHOWN_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function markShown() {
-  shownHere = true;
-  try {
-    sessionStorage.setItem(SHOWN_KEY, '1');
-  } catch {}
-}
+const INTRO_PRICE = money(FIRST50.amount, YEARLY.currency);
+const PRICE = money(YEARLY.amount, YEARLY.currency);
 
 /** The payment form is on screen, or a payment is running: they are buying, not leaving. */
 function checkoutOpen(): boolean {
@@ -42,6 +27,14 @@ export function ExitIntent({ scanId, expiresAt }: { scanId: string; expiresAt: s
   const panel = useRef<HTMLDivElement>(null);
   const primary = useRef<HTMLButtonElement>(null);
   const expired = useTimeLeft(expiresAt) === 0;
+  /** The server confirmed the first-year offer for this scan (Paywall.tsx asks when this opens): then it is named here. */
+  const [offer, setOffer] = useState(false);
+
+  useEffect(() => {
+    const on = () => setOffer(true);
+    window.addEventListener(OFFER_EVENT, on);
+    return () => window.removeEventListener(OFFER_EVENT, on);
+  }, []);
 
   useEffect(() => {
     const show = (trigger: 'mouse' | 'back') => {
@@ -49,6 +42,8 @@ export function ExitIntent({ scanId, expiresAt }: { scanId: string; expiresAt: s
       markShown();
       setOpen(true);
       track('exit_offer_shown', { trigger }, scanId);
+      trackBehavior('exit_intent_shown', { scanId, trigger });
+      window.dispatchEvent(new CustomEvent(EXIT_EVENT, { detail: trigger })); // the checkout may have the first-year offer for this
       return true;
     };
 
@@ -141,16 +136,21 @@ export function ExitIntent({ scanId, expiresAt }: { scanId: string; expiresAt: s
           {expired ? 'Wait — your report is still open' : `Wait — your report is still open for ${REPORT_TTL_HOURS}h`}
         </h2>
         <ExpiryCountdown expiresAt={expiresAt} className="mt-5" />
+        {offer && (
+          <p className="mt-5 text-[15px] leading-snug text-silver" aria-live="polite">
+            <span className="font-medium text-ink">First year {INTRO_PRICE} instead of {PRICE}</span> — renews at {YEARLY_PRICE}, cancel anytime.
+          </p>
+        )}
         <button
           ref={primary}
           type="button"
           onClick={() => {
             setOpen(false);
-            openCheckout({ from: 'exit_intent' });
+            openCheckout({ from: 'exit_intent', applyOffer: offer });
           }}
           className="btn-primary btn-danger mt-5"
         >
-          Unlock my report
+          {offer ? `Unlock for ${INTRO_PRICE} first year` : 'Unlock my report'}
         </button>
         <button type="button" onClick={() => setOpen(false)} className="mb-1 mt-1 min-h-11 w-full py-3 text-sm text-mute underline underline-offset-2">
           No thanks, I&apos;ll stay exposed.

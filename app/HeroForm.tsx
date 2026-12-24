@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { adEvent } from '@/components/Ads';
 import { track } from '@/components/track';
 import { Spinner } from '@/components/ui';
+import { IconMail } from '@/components/icons';
 import { trackBehavior } from '@/lib/analytics-client';
 import { DEFAULT_CTA, type Intent } from '@/lib/intents';
 import { isEmail, normalizeEmail } from '@/lib/target';
@@ -63,11 +64,11 @@ export function HeroForm({
     return () => window.removeEventListener('pageshow', onShow);
   }, []);
 
-  /** Once per visit to the page. Never what they typed. */
+  /** Once per visit to the page. Never what they typed. Carries the intent, so /admin/analytics shows landing → focus → scan per intent. */
   function report(event: 'input_focus' | 'input_started') {
     if (reported.current.has(event)) return;
     reported.current.add(event);
-    trackBehavior(event, { hook });
+    trackBehavior(event, { hook, intent, intent_param: intentParam });
   }
 
   async function submit(e: React.FormEvent) {
@@ -121,9 +122,12 @@ export function HeroForm({
     <form ref={form} onSubmit={submit} method="post" action="/api/scans" className="w-full min-w-0 max-w-[660px]" noValidate>
       {Object.entries({ ...carry, hook, ref: refCode, intent, intentParam }).map(([k, v]) => (v ? <input key={k} type="hidden" name={k} value={v} /> : null))}
       <div
-        className={`email-bar grid gap-2 sm:flex sm:items-center sm:gap-1.5 sm:rounded-[5px] sm:border sm:p-1.5 ${error ? 'sm:border-danger-ink/60' : 'sm:border-line-strong'}`}
+        className={`email-bar grid gap-2 sm:flex sm:items-center sm:gap-1.5 sm:rounded-[5px] sm:border sm:p-1.5 ${error ? 'sm:border-danger-ink/60' : 'sm:border-[rgba(236,238,242,0.32)]'}`}
       >
         <label htmlFor="email" className="sr-only">Your email address</label>
+        {/* The icon sits inside the field, so on a dark phone screen it reads as "type your email here" at a glance. */}
+        <div className="relative min-w-0 sm:flex-1">
+        <IconMail size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-silver" />
         <input
           ref={input}
           id="email"
@@ -146,14 +150,17 @@ export function HeroForm({
           }}
           aria-invalid={!!error}
           aria-describedby={error ? 'email-error' : undefined}
-          className="field email-field h-[58px] min-w-0 scroll-mt-[38vh] font-mono text-[16px] tracking-[-0.02em] outline-none! placeholder:font-sans placeholder:tracking-normal sm:h-[54px] sm:flex-1 sm:border-0 sm:text-[17px] sm:shadow-none!"
+          className="field email-field h-[58px] min-w-0 scroll-mt-[38vh] pl-12! font-mono text-[16px] tracking-[-0.02em] outline-none! placeholder:font-sans placeholder:tracking-normal placeholder:text-silver sm:h-[54px] sm:border-0 sm:text-[17px] sm:shadow-none!"
         />
+        </div>
         <button type="submit" disabled={loading} className="btn-primary whitespace-nowrap sm:w-auto! sm:min-w-[190px] sm:shrink-0 sm:px-5!">
           {loading ? <Spinner /> : cta}
         </button>
       </div>
       {error && <p id="email-error" className="mt-2.5 text-sm text-danger-ink" role="alert">{error}</p>}
       <p className="mt-3 text-[14px] text-silver sm:mt-3.5">Free 30s scan · No card · No password</p>
+      {/* What the 30 seconds cover, in one line: 43 known sites plus breach indexes and the open web (lib/search/web.ts). */}
+      <p className="mt-1 text-pretty text-[13px] leading-snug text-silver">Checks 40+ public sources: cached photos, old profiles, breaches &amp; people-search sites</p>
       <p className="mt-1 text-pretty text-[13px] leading-snug text-mute">Public sources only · We never access your accounts · Drealm OÜ</p>
     </form>
   );

@@ -91,6 +91,7 @@ export function AnalyticsDashboard({ linkKey }: { /** Opened with ?key=: traded 
             empty="No pill taps or scans in this range."
             rows={data.intents.map((r) => ({ ...r, name: r.label }))}
           />
+          <CheckoutHealth rows={data.checkout_health} />
           <div className="grid lg:grid-cols-2 lg:gap-x-14">
             <Devices rows={data.devices} />
             <Ranked title="Unlock surfaces" empty="No unlock clicks yet." rows={data.top_triggers.surfaces.map((r) => ({ name: words(r.surface), ...r }))} />
@@ -186,12 +187,13 @@ function Breakdown({ title, note, head, empty, rows }: { title: string; note: st
       {rows.length ? (
         <div className="overflow-x-auto">
           <table className="w-full">
-            <thead><tr><th className={th}>{head}</th><th className={th}>Sessions</th><th className={th}>Scans</th><th className={th}>Unlock clicks</th><th className={th}>Checkouts</th><th className={th}>Purchases</th></tr></thead>
+            <thead><tr><th className={th}>{head}</th><th className={th}>Sessions</th><th className={th}>Input focus</th><th className={th}>Scans</th><th className={th}>Unlock clicks</th><th className={th}>Checkouts</th><th className={th}>Purchases</th></tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.name}>
                   <th scope="row" className={rowHead} title={r.name}>{r.name}</th>
                   <td className={td}>{int(r.sessions)}</td>
+                  <Cell n={r.focuses} rate={r.focus_rate} />
                   <Cell n={r.scans} rate={r.scan_rate} />
                   <Cell n={r.unlock_clicks} rate={r.unlock_rate} />
                   <Cell n={r.checkouts} rate={r.checkout_rate} />
@@ -204,6 +206,37 @@ function Breakdown({ title, note, head, empty, rows }: { title: string; note: st
       ) : (
         <Empty>{empty}</Empty>
       )}
+    </Section>
+  );
+}
+
+/** Checkout & in-app browser health: raw counts in the range, with how many scans they came from. */
+function CheckoutHealth({ rows }: { rows: Summary['checkout_health'] }) {
+  const by = new Map(rows.map((r) => [r.key, r]));
+  const share = (a?: string, b?: string) => {
+    const x = a ? by.get(a)?.scans ?? 0 : 0;
+    const y = b ? by.get(b)?.scans ?? 0 : 0;
+    return y ? `${Math.round((x / y) * 1000) / 10}%` : '—';
+  };
+  return (
+    <Section
+      title="Checkout & In-App Browser Health"
+      note={`Server events in this range (count, and distinct scans). Consent ticked per box seen: ${share('consent_tick', 'consent_view')} of scans. In-app browsers that tapped out to Safari/Chrome: ${share('inapp_open_browser_click', 'inapp_detected')} of scans.`}
+    >
+      <div className="overflow-x-auto">
+        <table className="w-full">
+          <thead><tr><th className={th}>Moment</th><th className={th}>Events</th><th className={th}>Scans</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.key}>
+                <th scope="row" className={`${rowHead} ${r.label.startsWith('…') ? 'pl-4 text-mute' : ''}`}>{r.label}</th>
+                <td className={td}>{int(r.events)}</td>
+                <td className={td}>{int(r.scans)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </Section>
   );
 }

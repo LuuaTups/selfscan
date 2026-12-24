@@ -23,9 +23,12 @@ export function HeroUnlock({ scanId, label }: { scanId: string; label: string })
         }}
         className="btn-primary btn-danger min-h-[58px]! flex-wrap! gap-x-2! gap-y-0.5! px-4! py-2! text-center text-[17px]! leading-tight sm:text-[18px]!"
       >
-        <span className="min-w-0">{label}</span>
-        <span aria-hidden>·</span>
-        <span className="num whitespace-nowrap">{YEARLY_PRICE}</span>
+        <span className="min-w-0 text-balance">{label}</span>
+        {/* One unbreakable token: the "·" never starts a line on its own. */}
+        <span className="whitespace-nowrap">
+          <span aria-hidden>· </span>
+          <span className="num">{YEARLY_PRICE}</span>
+        </span>
       </a>
       <p className="mt-2 text-[13px] leading-snug text-silver">
         {PRICE} a year, flat · renews at {PRICE}/year · cancel anytime
