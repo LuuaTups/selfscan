@@ -1,22 +1,10 @@
-import type { HalfItem, HiddenItem, LockedItem } from '@/lib/view';
+import { sealedOrder, type HalfItem, type HiddenItem, type LockedItem } from '@/lib/view';
 import { HiddenRow, LockedLine, LockedRow } from '@/components/Findings';
 import { UnlockTap } from '@/components/UnlockTap';
-import { mixKinds } from '@/lib/spread';
 import type { Kind } from '@/lib/intents';
 
 /** Full rows at the top of the list; the ones after them take one line each, so the checkout stays within reach on a phone. */
 const FULL = 6;
-/** The one row with a real preview always makes the first screen of the list. */
-const PREVIEW_WITHIN = 4;
-
-/** The kinds that matter most for why they came first, one of each in turn, or all of the `lead` kind before the others. */
-function prioritise(items: (LockedItem | HalfItem)[], order: Kind[], lead?: Kind) {
-  const out = mixKinds(items, (i) => i.kind, order, lead);
-  if (lead) return out;
-  const at = out.findIndex((i) => 'preview' in i && i.preview);
-  if (at >= PREVIEW_WITHIN) out.splice(PREVIEW_WITHIN - 1, 0, ...out.splice(at, 1));
-  return out;
-}
 
 /** The sealed findings. Rows hold source names and field types only, and the hidden one not even that (see lib/view.ts). */
 export function Dossier({
@@ -41,7 +29,7 @@ export function Dossier({
   order: Kind[];
   lead?: Kind;
 }) {
-  const all = prioritise(items, order, lead);
+  const all = sealedOrder(items, order, lead);
 
   return (
     <section aria-labelledby={id} className="grid gap-x-16 gap-y-7 lg:grid-cols-[1fr_2fr]">

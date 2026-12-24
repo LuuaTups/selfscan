@@ -3,10 +3,11 @@ import type { Category, Finding } from './search/types';
 import { exposureScore, isBreach, isCoverage, isPossible, matched, weightOf } from './scoring';
 import type { Kind } from './intents';
 import { fixFor } from './fixes';
-import { mixKinds, spreadSites } from './spread';
+import { rankRows, spreadSites } from './spread';
+import { sensitivePage } from './search/namesakes';
 import type { Concern } from './config';
 
-export type LockedItem = { id: string; category: Category; sourceName: string; sourceDomain: string; len: number; exposes: Exposes; match: RowLabel; badge: Badge; kind: Kind; /** matched on a similar name or username only */ possible: boolean; /** a directory to rule out, not a match */ coverage: boolean };
+export type LockedItem = { id: string; category: Category; sourceName: string; sourceDomain: string; len: number; exposes: Exposes; match: RowLabel; badge: Badge; kind: Kind; /** matched on a similar name or username only */ possible: boolean; /** a directory to rule out, not a match */ coverage: boolean; /** how strongly it is tied to them, see tierOf */ tier: Tier };
 /** The label on an evidence card. */
 export type Badge = 'Cached photo' | 'Public profile' | 'Breach exposure' | 'Broker index' | 'Archived thread' | 'Archived page' | 'Web trace';
 /** The kind of page behind the seal, read off its site and address. */
@@ -70,6 +71,25 @@ const FORUMS = new Set(['reddit.com', 'quora.com', 'stackoverflow.com', 'news.yc
 /** Sites where people go by their real name, so a hit there isn't a username match. */
 const REAL_NAME = new Set(['linkedin.com', 'facebook.com']);
 
+/**
+ * How strongly a finding is tied to the person, for the order of the rows (lower first):
+ *   0 tied to the address or username: a breach, commits made with the address, an account under their exact username ('sure')
+ *   1 a likely match, or one from before confidence was recorded
+ *   2 a possible match on a similar name or handle
+ *   3 a crime, arrest, court or death page matched on a name alone: maybe theirs, most likely a namesake's. Always last.
+ * Only the order changes: every finding stays in the file and in the counts.
+ */
+export type Tier = 0 | 1 | 2 | 3;
+export function tierOf(f: Pick<Finding, 'confidence' | 'signal' | 'title' | 'snippet' | 'url'>): Tier {
+  if (isBreach(f) || f.confidence === 'sure') return 0;
+  const text = `${f.title} ${f.snippet ?? ''}`.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
+  if (sensitivePage(text, f.url)) return 3;
+  return isPossible(f) ? 2 : 1;
+}
+
+/** The source a row repeats: the site, except for breaches, where each named breach is its own (combined lists share a domain). */
+export const siteKey = (f: Pick<Finding, 'signal' | 'sourceDomain' | 'sourceName'>) => (isBreach(f) ? `breach:${f.sourceName}` : f.sourceDomain);
+
 export const kindOf = (f: Pick<Finding, 'category' | 'signal'>): Kind => (isBreach(f) ? 'breach' : f.category);
 
 function badgeOf(f: Finding): Badge {
@@ -105,6 +125,7 @@ export const lock = (f: Finding): LockedItem => ({
   kind: kindOf(f),
   possible: isPossible(f),
   coverage: isCoverage(f),
+  tier: tierOf(f),
 });
 
 /**
@@ -119,14 +140,19 @@ export const lock = (f: Finding): LockedItem => ({
  * `rows` is the order of the sealed rows by kind (a breach is its own kind there); every finding of the `lead` kind goes before them.
  */
 export function buildTeaser(findings: Finding[], order: Category[] = ORDER, coverage = 0, rows: Kind[] = order, lead?: Kind) {
-  const sure = (a: Finding, b: Finding) => Number(isPossible(a)) - Number(isPossible(b)); // confirmed ones first
-  const social = findings.filter((f) => f.category === 'social').sort((a, b) => sure(a, b) || a.surprise - b.surprise);
-  const full = social.find((f) => f.sourceDomain === 'linkedin.com') ?? social[0] ?? [...findings].sort((a, b) => sure(a, b) || a.surprise - b.surprise)[0] ?? null;
+  const tier = new Map(findings.map((f) => [f.id, tierOf(f)]));
+  const t = (f: Finding) => tier.get(f.id) ?? 1;
+  // The fully visible one should be recognisable and theirs: a profile tied to them, never a namesake's page if anything else exists.
+  // A breach only when nothing but weak matches is left (the breach rows sell the report; they aren't given away).
+  const fullRank = (f: Finding) => t(f) + (isBreach(f) ? 1.5 : 0);
+  const social = findings.filter((f) => f.category === 'social').sort((a, b) => t(a) - t(b) || a.surprise - b.surprise);
+  const bestSocial = social.length && t(social[0]) < 2 ? (social.find((f) => f.sourceDomain === 'linkedin.com' && t(f) === t(social[0])) ?? social[0]) : null;
+  const full = bestSocial ?? [...findings].sort((a, b) => fullRank(a) - fullRank(b) || a.surprise - b.surprise)[0] ?? null;
 
   // The half-visible one: from the category that matters most for why they came (never broker text).
   const halfSrc = [...findings]
     .filter((f) => f.id !== full?.id && f.category !== 'broker')
-    .sort((a, b) => sure(a, b) || order.indexOf(a.category) - order.indexOf(b.category) || b.surprise - a.surprise)[0];
+    .sort((a, b) => t(a) - t(b) || order.indexOf(a.category) - order.indexOf(b.category) || b.surprise - a.surprise)[0];
   let half: HalfItem | null = null;
   if (halfSrc) {
     const words = halfSrc.title.split(/\s+/);
@@ -135,13 +161,12 @@ export function buildTeaser(findings: Finding[], order: Category[] = ORDER, cove
   }
 
   const shown = new Set([full?.id, half?.id]);
-  const left = findings.filter((f) => !shown.has(f.id)).sort((a, b) => b.surprise - a.surprise || sure(a, b));
+  // The hidden one is the most surprising of the strongest ones left: never a namesake's page while something of theirs is left.
+  const left = findings.filter((f) => !shown.has(f.id)).sort((a, b) => t(a) - t(b) || b.surprise - a.surprise);
   const hidden: HiddenItem | null = left.length ? { id: left[0].id, possible: isPossible(left[0]) } : null;
-  // A mix of kinds, so nine rows of one kind never push the others out. Confirmed ones first.
-  const others = left.slice(1).sort(sure);
-  const first = others.filter((f) => kindOf(f) === lead);
-  const then = others.filter((f) => kindOf(f) !== lead);
-  const rest = [...spreadSites(first), ...mixKinds(then.filter((f) => !isPossible(f)), kindOf, rows), ...mixKinds(then.filter(isPossible), kindOf, rows)];
+  // Strongest first; within that a mix of kinds, every source once before any repeats, starting after the visible ones.
+  const others = left.slice(1).sort((a, b) => b.surprise - a.surprise);
+  const rest = rankRows(others, { kindOf, order: rows, tierOf: t, lead, keyOf: siteKey, shown: [full, halfSrc].flatMap((f) => (f ? [siteKey(f)] : [])) });
   const locked = rest.slice(0, LOCKED_ROWS).map(lock);
   return {
     full,
@@ -152,6 +177,23 @@ export function buildTeaser(findings: Finding[], order: Category[] = ORDER, cove
     more: rest.length - locked.length,
     compiledCount: Number(!!full) + Number(!!half) + Number(!!hidden) + rest.length + coverage,
   };
+}
+
+/** The one row with a real preview always makes the first screen of the list. */
+const PREVIEW_WITHIN = 4;
+
+/**
+ * The order of the sealed rows on the results page (half, full and locked together). Strongest first (tied to the address or
+ * username, then likely, then possible, a namesake's crime or death page last); within that the kinds that matter most for why
+ * they came, one of each in turn, and every source once before it repeats. With `lead`, that kind first.
+ * Without `lead`, the row with a preview is moved up into the first PREVIEW_WITHIN rows, unless that would put a weaker row above a stronger one.
+ */
+export function sealedOrder<T extends LockedItem | HalfItem>(items: T[], order: Kind[], lead?: Kind): T[] {
+  const out = rankRows(items, { kindOf: (i) => i.kind, order, lead, tierOf: (i) => i.tier, keyOf: (i) => (i.kind === 'breach' ? `breach:${i.sourceName}` : i.sourceDomain) });
+  if (lead) return out;
+  const at = out.findIndex((i) => 'preview' in i && i.preview);
+  if (at >= PREVIEW_WITHIN && out[PREVIEW_WITHIN - 1].tier >= out[at].tier) out.splice(PREVIEW_WITHIN - 1, 0, ...out.splice(at, 1));
+  return out;
 }
 
 /** The highest-stakes real category, for the "stakes" card at the top of the teaser. */
