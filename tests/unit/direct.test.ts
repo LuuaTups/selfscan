@@ -93,6 +93,16 @@ describe('direct lookups', () => {
     assert.deepEqual(byDomain(hits, 'github.com').map((f) => f.confidence), ['possible']);
   });
 
+  test('a Mastodon title is never shaped like an email address (it would be masked to "[email hidden]")', async () => {
+    routes = [[/mastodon\.social\/api\/v1\/accounts\/lookup/, () => json({ username: 'alexmercer77', display_name: 'Alex Mercer', created_at: '2017-04-01T00:00:00Z', avatar_static: 'https://files.mastodon.social/x/missing.png' })]];
+    const { hits } = await lookups('alex.mercer77@example.com');
+    const m = byDomain(hits, 'mastodon.social');
+    assert.equal(m.length, 1);
+    assert.equal(m[0].title, 'Mastodon profile @alexmercer77 on mastodon.social');
+    assert.doesNotMatch(m[0].title, /[\w.+-]+@[\w-]+\.[\w.]+/);
+    assert.equal(m[0].url, 'https://mastodon.social/@alexmercer77');
+  });
+
   test('the same lookups again within minutes are answered from memory, never asked twice', async () => {
     routes = [[/hacker-news/, () => json({ id: 'alexmercer77', created: 1400000000 })]];
     await lookups('alex.mercer77@example.com');

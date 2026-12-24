@@ -347,7 +347,8 @@ async function mastodonUser(h: Handle): Promise<DirectHit[]> {
   if (!u?.username || String(u.username).toLowerCase() !== h.name || u.suspended) return [];
   const name = text(u.display_name);
   const avatar = /\/missing\.png$/.test(String(u.avatar_static ?? '')) ? null : photoUrl(u.avatar_static);
-  return [account(h, { site: 'Mastodon', domain: 'mastodon.social', category: 'social', title: `Mastodon profile @${text(u.username)}@mastodon.social`, snippet: `A public Mastodon profile${name ? ` of ${name}` : ''}${since(u.created_at)}.`, url: `https://mastodon.social/@${text(u.username)}`, surprise: 0.5, shown: name, image: avatar })];
+  // Not "@user@mastodon.social": that reads as an email address and is shown as "[email hidden]".
+  return [account(h, { site: 'Mastodon', domain: 'mastodon.social', category: 'social', title: `Mastodon profile @${text(u.username)} on mastodon.social`, snippet: `A public Mastodon profile${name ? ` of ${name}` : ''}${since(u.created_at)}.`, url: `https://mastodon.social/@${text(u.username)}`, surprise: 0.5, shown: name, image: avatar })];
 }
 
 async function blueskyUser(h: Handle): Promise<DirectHit[]> {
