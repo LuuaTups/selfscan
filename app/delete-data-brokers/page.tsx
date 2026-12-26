@@ -41,13 +41,13 @@ const OPT_OUTS: [string, string, string, React.ReactNode][] = [
     'Whitepages',
     'https://www.whitepages.com/suppression-requests',
     'whitepages.com/suppression-requests',
-    <>Search yourself, open your listing with View Details, confirm it is you and copy its URL. Paste it into the opt-out tool, click Next, verify the details, click Remove Me and pick a reason. Enter a phone number and answer the automated call with the 4-digit code shown on screen. Repeat for any other listings.</>,
+    <>Search yourself, open your listing with View Details, confirm it is you and copy its URL. Paste it into the opt-out tool, click Next, verify the details, click Remove Me and pick a reason. Enter a phone number and answer the automated call with the 4-digit code shown on screen. Repeat for any other listings. More detail in the <Link href="/remove-from-whitepages" className="link">step-by-step Whitepages opt-out guide</Link>.</>,
   ],
   [
     'BeenVerified',
     'https://www.beenverified.com/svc/optout/search/optouts',
     'beenverified.com opt-out page',
-    <>Open the opt-out page and search your first name, last name and state. Select the record that is you, enter your email, and click the verification link BeenVerified emails you; the opt-out is not complete until you do. The online form removes one record at a time; BeenVerified says to email <a href="mailto:privacy@beenverified.com" className="link">privacy@beenverified.com</a> to remove more than one. Separate opt-outs exist for its property and contact searches.</>,
+    <>Open the opt-out page and search your first name, last name and state. Select the record that is you, enter your email, and click the verification link BeenVerified emails you; the opt-out is not complete until you do. The online form removes one record at a time; BeenVerified says to email <a href="mailto:privacy@beenverified.com" className="link">privacy@beenverified.com</a> to remove more than one. Separate opt-outs exist for its property and contact searches. More detail in the <Link href="/remove-from-beenverified" className="link">step-by-step BeenVerified opt-out guide</Link>.</>,
   ],
   [
     'Intelius',
@@ -65,7 +65,7 @@ const OPT_OUTS: [string, string, string, React.ReactNode][] = [
     'Radaris',
     'https://radaris.com/control-privacy',
     'radaris.com/control-privacy',
-    <>Search yourself on Radaris and copy your profile URL. Paste it on the privacy page, click Start removing, submit your email and complete the CAPTCHA, then confirm through the email Radaris sends. Repeat for duplicate profiles under variations of your name.</>,
+    <>Search yourself on Radaris and copy your profile URL. Paste it on the privacy page, click Start removing, submit your email and complete the CAPTCHA, then confirm through the email Radaris sends. Repeat for duplicate profiles under variations of your name. More detail in the <Link href="/remove-from-radaris" className="link">step-by-step Radaris opt-out guide</Link>.</>,
   ],
   [
     'TruePeopleSearch',
@@ -77,13 +77,13 @@ const OPT_OUTS: [string, string, string, React.ReactNode][] = [
     'FastPeopleSearch',
     'https://www.fastpeoplesearch.com/optout',
     'fastpeoplesearch.com/optout',
-    <>Choose “the subject of this request”, enter your name and email, tick the box and submit. Click the emailed link within 24 hours, fill in the full form with details that match your record, and submit. Allow about 3 days, then check again.</>,
+    <>Choose “the subject of this request”, enter your name and email, tick the box and submit. Click the emailed link within 24 hours, fill in the full form with details that match your record, and submit. Allow about 3 days, then check again. More detail in the <Link href="/remove-from-fastpeoplesearch" className="link">step-by-step FastPeopleSearch opt-out guide</Link>.</>,
   ],
   [
     'MyLife',
     'https://www.mylife.com/privacyrequest',
     'mylife.com/privacyrequest',
-    <>Search your name on MyLife, open your profile and copy its URL. Fill in the form (state, name, city, ZIP, email and birth year), pass the email validation step, paste the profile URL, complete the CAPTCHA and submit. Expect a confirmation email.</>,
+    <>Search your name on MyLife, open your profile and copy its URL. Fill in the form (state, name, city, ZIP, email and birth year), pass the email validation step, paste the profile URL, complete the CAPTCHA and submit. Expect a confirmation email. More detail in the <Link href="/remove-from-mylife" className="link">step-by-step MyLife opt-out guide</Link>.</>,
   ],
   [
     'Acxiom',

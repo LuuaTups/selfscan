@@ -2,6 +2,15 @@ import Link from 'next/link';
 import { BRAND, COMPANY, SUPPORT_EMAIL } from '@/lib/config';
 import { PrivacyChoices } from './Ads';
 
+/** The compact "More guides" list: one opt-out guide per people-search site, labelled by the site's name. */
+const MORE_GUIDES: [string, string][] = [
+  ['/remove-from-whitepages', 'Whitepages'],
+  ['/remove-from-beenverified', 'BeenVerified'],
+  ['/remove-from-fastpeoplesearch', 'FastPeopleSearch'],
+  ['/remove-from-radaris', 'Radaris'],
+  ['/remove-from-mylife', 'MyLife'],
+];
+
 /** `billing={false}` leaves out the pricing and subscription lines, on pages that never mention a price. */
 export function Footer({ billing = true }: { billing?: boolean } = {}) {
   return (
@@ -30,6 +39,14 @@ export function Footer({ billing = true }: { billing?: boolean } = {}) {
           <Link href="/delete-data-brokers" className="col-span-2 flex min-h-11 items-center hover:text-ink">Remove yourself from data brokers</Link>
           <Link href="/remove-from-spokeo" className="col-span-2 flex min-h-11 items-center hover:text-ink">Remove yourself from Spokeo</Link>
           <Link href="/incogni-vs-deleteme" className="col-span-2 flex min-h-11 items-center hover:text-ink">Incogni vs DeleteMe, compared</Link>
+          <div className="col-span-2 pt-2">
+            <p className="py-1.5 text-mute">More guides</p>
+            <ul className="flex flex-wrap gap-x-4">
+              {MORE_GUIDES.map(([href, label]) => (
+                <li key={href}><Link href={href} className="flex min-h-11 items-center hover:text-ink">{label}</Link></li>
+              ))}
+            </ul>
+          </div>
           <span className="col-span-2 py-1.5"><PrivacyChoices /></span>
         </nav>
       </div>
