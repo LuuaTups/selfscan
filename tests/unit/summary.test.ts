@@ -37,7 +37,13 @@ describe('conversion copy (conv_copy_v1)', () => {
 
   test('unlockLabel: curiosity names what is sealed; with nothing matched both arms read the same', () => {
     assert.equal(unlockLabel(t, 'control'), 'Unlock full report');
-    assert.equal(unlockLabel(t, 'curiosity'), 'Reveal 2 photos, 2 accounts & 1 leak');
+    // three or more kinds: one total, so the button fits two lines on a 390px phone
+    assert.equal(unlockLabel(t, 'curiosity'), 'Reveal all 8 matches');
+    // one or two kinds: named in full
+    const few = tally([f({ category: 'social' })], dirs(6), 2);
+    assert.equal(matchedParts(few).length, 2);
+    assert.equal(unlockLabel(few, 'curiosity'), `Reveal ${partsLine(matchedParts(few))}`);
+    assert.equal(unlockLabel(few, 'curiosity'), 'Reveal 2 photos & 1 account');
     const empty = tally([], dirs(6), 0);
     assert.equal(unlockLabel(empty, 'curiosity'), 'Unlock full report');
   });
